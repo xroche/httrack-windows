@@ -101,7 +101,6 @@ private:
   afx_msg void OnFileOpen( );
 	afx_msg void OnAppAbout();
 	afx_msg void OnViewRestart();
-	afx_msg void OnWizRequest1();
 	afx_msg void OnWizRequest2();
 	afx_msg void OnWizRequest3();
   afx_msg void OnFileDelete();

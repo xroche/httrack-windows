@@ -69,7 +69,6 @@ Please visit our Website: http://www.httrack.com
 // message requests
 #define wm_ViewRestart (WM_USER + 100)
 // test 
-#define wm_WizRequest1 (WM_USER + 101)
 #define wm_WizRequest2 (WM_USER + 102)
 #define wm_WizRequest3 (WM_USER + 103)
 
@@ -196,7 +195,6 @@ int   __cdecl httrackengine_htmlpostprocess(t_hts_callbackarg *carg, httrackp *o
 int   __cdecl httrackengine_htmlcheck(t_hts_callbackarg *carg, httrackp *opt, char* html,int len,const char* url_address,const char* url_file);
 int   __cdecl httrackengine_chopt(t_hts_callbackarg *carg, httrackp *opt);
 int   __cdecl httrackengine_loop(t_hts_callbackarg *carg, httrackp *opt, lien_back* back,int back_max,int back_index,int lien_n,int lien_tot,int stat_time,hts_stat_struct* stats);
-const char* __cdecl httrackengine_query(t_hts_callbackarg *carg, httrackp *opt, const char* question);
 const char* __cdecl httrackengine_query2(t_hts_callbackarg *carg, httrackp *opt, const char* question);
 const char* __cdecl httrackengine_query3(t_hts_callbackarg *carg, httrackp *opt, const char* question);
 void  __cdecl httrackengine_pause(t_hts_callbackarg *carg, httrackp *opt, const char* lockfile);
