@@ -328,6 +328,15 @@ void splitRulesInArray(CStringArray &rules, const CString &str);
 /* Split STR into whitespace-separated tokens, dropping the empty ones. */
 void splitTokensInArray(CSimpleArray<CString> &args, const CString &str);
 
+/* Would the engine's command line refuse a word of FIELD, split as lance() splits the URL
+   and scan-rule boxes? Sets *TOKEN to the first such word and returns TRUE. Asks
+   hts_check_option(), which opens no file and does not check the word after -O, -F or -N. */
+BOOL launchTokenRefused(const CString &field, CString *token);
+
+/* Runs the launchTokenRefused() cases against the engine, returning the number of checks
+   or 0 with *ERR naming the disagreement. For --selftest. */
+int launchCheckCases(CString *err);
+
 /* Split STR on its line breaks, trimming each line and dropping the empty ones.
    SEPARATOR, when given, is added before every line, for the options carrying one flag
    per value. */
