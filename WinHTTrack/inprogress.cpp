@@ -424,6 +424,7 @@ BOOL Cinprogress::OnInitDialog()
   m_inphide=TRUE;
   UpdateData(false);      // force to call DoDataExchange
   inprogress=this;
+  m_liveApplied.RemoveAll();    // a new mirror, so the first options dialog sets it
 
   memset(&SInfo, 0, sizeof(SInfo));
 
@@ -749,11 +750,11 @@ void Cinprogress::OnPause()
 
 LiveOptionBoxes::LiveOptionBoxes()
   : testall(FALSE), parseall(FALSE), link(FALSE), nopurge(FALSE), noerrpage(FALSE),
-    external(FALSE), remt(FALSE), rems(FALSE) {
+    external(FALSE), remtimeout(FALSE), remslow(FALSE) {
 }
 
-/* The box as typed, or DEF when it is empty. The engine reads 0 as no limit, as it
-   reads -1, but the command line takes no -1. */
+/* The box as typed, or DEF when it is empty. A negative DEF gives 0, because the
+   command line takes no -1 and the engine reads 0 as no limit too. */
 static CString boxOr(const CString &box, LLint def) {
   CString s = box;
 
@@ -774,7 +775,7 @@ void LiveOptionArgs(const LiveOptionBoxes &b, const httrackp *defaults,
   args.Add(b.nopurge ? "-X0" : "-X");
   args.Add(b.noerrpage ? "-o0" : "-o");
   args.Add(b.external ? "-x" : "-x0");
-  s.Format("-H%d", (b.remt ? 1 : 0) + (b.rems ? 2 : 0));
+  s.Format("-H%d", (b.remtimeout ? 1 : 0) + (b.remslow ? 2 : 0));
   args.Add(s);
   args.Add("-c" + boxOr(b.sockets, defaults->maxsoc));
   args.Add("-m" + boxOr(b.othermax, defaults->maxfile_nonhtml) + ","
@@ -795,12 +796,13 @@ void LiveOptionArgs(const LiveOptionBoxes &b, const httrackp *defaults,
                                          : b.useragent));
 }
 
-CString SetLiveOptions(httrackp *live, const CStringArray &before,
-                       const CStringArray &after) {
+CString SetLiveOptions(httrackp *live, CStringArray &applied, const CStringArray &after) {
   CString refused, lowered, report;
 
+  if (applied.GetSize() < after.GetSize())
+    applied.SetSize(after.GetSize());
   for(INT_PTR i = 0 ; i < after.GetSize() ; i++) {
-    if (i < before.GetSize() && after[i] == before[i])
+    if (after[i] == applied[i])
       continue;
     char *arg = strdupt_utf8(after[i]);   // freet() nulls it, so not const
     const hts_live_result got =
@@ -809,8 +811,10 @@ CString SetLiveOptions(httrackp *live, const CStringArray &before,
     switch (got) {
     case HTS_LIVE_OK:
     case HTS_LIVE_NOT_LIVE:     // the mirror ended meanwhile
+      applied[i] = after[i];
       break;
     case HTS_LIVE_CLAMPED:
+      applied[i] = after[i];
       lowered += "\r\n    " + after[i];
       break;
     default:
@@ -832,7 +836,7 @@ CString SetLiveOptions(httrackp *live, const CStringArray &before,
   return report;
 }
 
-static LiveOptionBoxes liveOptionBoxesOf(const CMainTab &tab) {
+LiveOptionBoxes liveOptionBoxesOf(const CMainTab &tab) {
   LiveOptionBoxes b;
 
   b.testall = tab.m_option1.m_testall;
@@ -841,8 +845,8 @@ static LiveOptionBoxes liveOptionBoxesOf(const CMainTab &tab) {
   b.nopurge = tab.m_option2.m_nopurge;
   b.noerrpage = tab.m_option2.m_errpage;
   b.external = tab.m_option2.m_external;
-  b.remt = tab.m_option4.m_remt;
-  b.rems = tab.m_option4.m_rems;
+  b.remtimeout = tab.m_option4.m_remt;
+  b.remslow = tab.m_option4.m_rems;
   b.sockets = tab.m_option4.m_connexion;
   b.timeout = tab.m_option4.m_timeout;
   b.rateout = tab.m_option4.m_rate;
@@ -879,8 +883,10 @@ void Cinprogress::OnModifyOpt()
 
   httrackp *const defaults = hts_create_opt();
   assert(defaults->size_httrackp == sizeof(httrackp));
-  CStringArray before, after;
-  LiveOptionArgs(liveOptionBoxesOf(*maintab), defaults, before);
+  CStringArray after;
+  // The boxes match the engine only before the first DoModal: Cancel leaves an edit in them.
+  if (m_liveApplied.IsEmpty())
+    LiveOptionArgs(liveOptionBoxesOf(*maintab), defaults, m_liveApplied);
 
   if (maintab->DoModal() == IDOK) {
     CString report;
@@ -890,7 +896,7 @@ void Cinprogress::OnModifyOpt()
 			WhttOptGuard guard;
 			httrackp *const live = guard.live();
 			if (live != NULL) {
-				report = SetLiveOptions(live, before, after);
+				report = SetLiveOptions(live, m_liveApplied, after);
 				// replaces the whole box, so send only when it changed. A box the engine
 				// refuses goes back, or it would promise rules the mirror does not have and
 				// the next OK would see nothing to resend.

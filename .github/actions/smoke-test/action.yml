@@ -293,7 +293,7 @@ runs:
           throw "selftest did not check the help URLs"
         }
         # The options dialog during a mirror must reach the engine through hts_set_live_option().
-        if ("$so" -notmatch 'live options ok on 55 checks') {
+        if ("$so" -notmatch 'live options ok on 98 checks') {
           throw "selftest did not check the options changed during a mirror"
         }
         # Guards the empty-name terminator (newlang.h); losing it hangs the first-run About

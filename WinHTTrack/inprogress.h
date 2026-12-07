@@ -41,7 +41,7 @@ Please visit our Website: http://www.httrack.com
 
 /* The option boxes a running mirror can take, as the option pages hold them. */
 struct LiveOptionBoxes {
-  BOOL testall, parseall, link, nopurge, noerrpage, external, remt, rems;
+  BOOL testall, parseall, link, nopurge, noerrpage, external, remtimeout, remslow;
   CString sockets, othermax, maxhtml, sizemax, pausebytes, timeout, rateout,
           maxtime, maxrate, maxconn, retry, useragent;
   LiveOptionBoxes();
@@ -52,11 +52,15 @@ struct LiveOptionBoxes {
 void LiveOptionArgs(const LiveOptionBoxes &boxes, const httrackp *defaults,
                     CStringArray &args);
 
-/* Send to LIVE each entry of AFTER that differs from BEFORE at the same index, one
-   hts_set_live_option() call each. The caller holds WhttOptGuard. Returns the text to
-   show the user, empty when the engine took every option as typed. */
-CString SetLiveOptions(httrackp *live, const CStringArray &before,
-                       const CStringArray &after);
+class CMainTab;
+/* The boxes of TAB that a running mirror can take. */
+LiveOptionBoxes liveOptionBoxesOf(const CMainTab &tab);
+
+/* Send to LIVE each entry of AFTER that differs from APPLIED at the same index, one
+   hts_set_live_option() call each, and copy into APPLIED every entry the engine did not
+   refuse. The caller holds WhttOptGuard. Returns the text to show the user, empty when
+   the engine took every option as typed. */
+CString SetLiveOptions(httrackp *live, CStringArray &applied, const CStringArray &after);
 
 /////////////////////////////////////////////////////////////////////////////
 // Cinprogress dialog
@@ -73,6 +77,7 @@ public:
   void StatsBuffer_cancel(int id);
   void StatsBuffer_info(int id);
   void StopTimer();
+  CStringArray m_liveApplied;        // the live options as the engine last took them
 
   CWnd* element[5][NStatsBuffer];    // ici 10=NStatsBuffer -- les éléments (status nom slide bouton)
   CWndLayout m_layout;               // anchors the row grid to the panel width
