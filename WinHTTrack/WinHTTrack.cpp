@@ -638,7 +638,11 @@ BOOL CWinHTTrackApp::InitInstance()
   {
     const char *const abi = HTS_ABI_CHECK();
 
-    if (abi != NULL) {
+    if (abi != NULL && WhttSelfTest) {
+      fprintf(stderr, "FATAL: libhttrack.dll does not match: %s\n", abi);
+      fflush(stderr);
+      ExitProcess(3);
+    } else if (abi != NULL) {
       CString msg;
       msg.Format("libhttrack.dll does not match this WinHTTrack (%s). Please reinstall WinHTTrack.",
                  abi);
@@ -916,6 +920,34 @@ BOOL CWinHTTrackApp::InitInstance()
         ExitProcess(3);
       }
       printf("live opt guard ok on %d checks\n", nchecks);
+    }
+    /* Our sizes are each the caller's side: a bigger opt is an older DLL, a smaller one a newer. */
+    {
+      const size_t o = sizeof(httrackp), s = sizeof(hts_stat_struct), b = sizeof(lien_back),
+                   k = sizeof(htsblk);
+      const struct { size_t opt, back; BOOL accepted; } cases[] = {
+        { o,     b,     TRUE },
+        { o - 8, b,     TRUE },
+        { o + 8, b,     FALSE },
+        { o,     b + 8, FALSE }
+      };
+      int nchecks = 0;
+      for(int i=0 ; i < (int) (sizeof(cases)/sizeof(cases[0])) ; i++) {
+        const char *const abi = hts_abi_check(cases[i].opt, s, cases[i].back, k);
+        if ((abi == NULL) != (cases[i].accepted != FALSE)) {
+          fprintf(stderr, "FATAL: engine check on opt %u, lien_back %u gave '%s'\n",
+                  (unsigned) cases[i].opt, (unsigned) cases[i].back, abi != NULL ? abi : "accepted");
+          fflush(stderr);
+          ExitProcess(3);
+        } else
+          nchecks++;
+      }
+      if (nchecks != 4) {
+        fprintf(stderr, "FATAL: engine check ran %d checks, expected 4\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("engine check ok on %d checks\n", nchecks);
     }
     /* Same cases as tools/rules-split-test.cpp, now checked against the real MFC CString. */
     {
