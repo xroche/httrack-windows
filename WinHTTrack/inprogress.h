@@ -39,8 +39,24 @@ Please visit our Website: http://www.httrack.com
 #include "WndLayout.h"
 
 
-/* A ticked "No purge" or "No error pages" box turns its flag off, as -X0 and -o0 do. */
-void SetMidCrawlNoFlags(httrackp *opt, const COptionTab2 &page);
+/* The option boxes a running mirror can take, as the option pages hold them. */
+struct LiveOptionBoxes {
+  BOOL testall, parseall, link, nopurge, noerrpage, external, remt, rems;
+  CString sockets, othermax, maxhtml, sizemax, pausebytes, timeout, rateout,
+          maxtime, maxrate, maxconn, retry, useragent;
+  LiveOptionBoxes();
+};
+
+/* Spell each box as one command-line option, in a fixed order. An empty box gives the
+   value DEFAULTS (a fresh hts_create_opt()) holds, which the mirror would start with. */
+void LiveOptionArgs(const LiveOptionBoxes &boxes, const httrackp *defaults,
+                    CStringArray &args);
+
+/* Send to LIVE each entry of AFTER that differs from BEFORE at the same index, one
+   hts_set_live_option() call each. The caller holds WhttOptGuard. Returns the text to
+   show the user, empty when the engine took every option as typed. */
+CString SetLiveOptions(httrackp *live, const CStringArray &before,
+                       const CStringArray &after);
 
 /////////////////////////////////////////////////////////////////////////////
 // Cinprogress dialog

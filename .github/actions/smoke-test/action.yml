@@ -292,9 +292,9 @@ runs:
         if ("$so" -notmatch 'help URLs ok on 5 checks') {
           throw "selftest did not check the help URLs"
         }
-        # Mid-crawl, a ticked "No purge" or "No error pages" must turn its flag off.
-        if ("$so" -notmatch 'mid-crawl no-flags ok on 4 checks') {
-          throw "selftest did not check the mid-crawl no-purge and no-error-pages boxes"
+        # The options dialog during a mirror must reach the engine through hts_set_live_option().
+        if ("$so" -notmatch 'live options ok on 55 checks') {
+          throw "selftest did not check the options changed during a mirror"
         }
         # Guards the empty-name terminator (newlang.h); losing it hangs the first-run About
         # box. The only count left loose: it is the size of the engine's lang.def, so pinning

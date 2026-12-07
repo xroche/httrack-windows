@@ -684,32 +684,100 @@ BOOL CWinHTTrackApp::InitInstance()
         printf("MBCS->UTF-8 ok on %d checks\n", nchecks);
       }
     }
-    /* A ticked "No purge" or "No error pages" box must turn its flag off mid-crawl. */
+    /* The options dialog during a mirror: every box reaches the engine as the command line
+       spells it, and an emptied box restores the start value instead of keeping the old one. */
     {
-      static const struct { BOOL nopurge, noerrpage; int delete_old, errpage; } rows[] = {
-        { FALSE, FALSE, HTS_TRUE,  HTS_TRUE  },
-        { TRUE,  FALSE, HTS_FALSE, HTS_TRUE  },
-        { FALSE, TRUE,  HTS_TRUE,  HTS_FALSE },
-        { TRUE,  TRUE,  HTS_FALSE, HTS_FALSE }
-      };
+      httrackp *const defaults = hts_create_opt();
+      httrackp *const live = hts_create_opt();
       int nchecks = 0;
-      for(int k = 0 ; k < (int) (sizeof(rows) / sizeof(rows[0])) ; k++) {
-        COptionTab2 page;
-        page.m_nopurge = rows[k].nopurge;
-        page.m_errpage = rows[k].noerrpage;
-        httrackp *const opt = hts_create_opt();
-        opt->delete_old = opt->errpage = -1;   /* as OnModifyOpt hands it over */
-        SetMidCrawlNoFlags(opt, page);
-        if (opt->delete_old != rows[k].delete_old || opt->errpage != rows[k].errpage) {
-          fprintf(stderr, "FATAL: no-purge=%d no-error-pages=%d gave delete_old=%d errpage=%d\n",
-                  rows[k].nopurge, rows[k].noerrpage, opt->delete_old, opt->errpage);
+      const auto check = [&nchecks](bool ok, const char *what) {
+        if (!ok) {
+          fprintf(stderr, "FATAL: live options: %s\n", what);
           fflush(stderr);
           ExitProcess(3);
-        } else
-          nchecks++;
-        hts_free_opt(opt);
+        }
+        nchecks++;
+      };
+      live->state._hts_in_mirror = 1;   /* what hts_set_live_option() calls running */
+
+      LiveOptionBoxes empty, full;
+      full.testall = full.parseall = full.link = full.nopurge = full.noerrpage = TRUE;
+      full.external = full.remt = full.rems = TRUE;
+      full.sockets = "6";
+      full.othermax = "1000";
+      full.maxhtml = "2000";
+      full.sizemax = "1000000";
+      full.pausebytes = "500000";
+      full.timeout = "30";
+      full.rateout = "100";
+      full.maxtime = "3600";
+      full.maxrate = "20000";
+      full.maxconn = "0.5";
+      full.retry = "3";
+      full.useragent = "Mozilla/5.0 (test)";
+      CStringArray none, emptyArgs, fullArgs;
+      LiveOptionArgs(empty, defaults, emptyArgs);
+      LiveOptionArgs(full, defaults, fullArgs);
+      for(INT_PTR i = 0 ; i < emptyArgs.GetSize() ; i++)
+        check(hts_set_live_option(live, emptyArgs[i]) == HTS_LIVE_OK, emptyArgs[i]);
+      for(INT_PTR i = 0 ; i < fullArgs.GetSize() ; i++)
+        check(hts_set_live_option(live, fullArgs[i]) == HTS_LIVE_OK, fullArgs[i]);
+
+      /* the bug: an emptied box used to leave the old limit in place */
+      CStringArray limited;
+      LiveOptionBoxes b = empty;
+      b.maxrate = "5000";
+      b.maxtime = "60";
+      b.sizemax = "1000";
+      LiveOptionArgs(b, defaults, limited);
+      check(SetLiveOptions(live, none, limited).IsEmpty() && live->maxrate == 5000,
+            "-A5000 not applied");
+      check(SetLiveOptions(live, limited, emptyArgs).IsEmpty(), "clearing limits refused");
+      check(live->maxrate == defaults->maxrate, "an emptied max rate kept the old one");
+      check(live->maxtime <= 0, "an emptied max time kept the old one");
+      check(live->maxsite <= 0, "an emptied max size kept the old one");
+
+      /* no purge and no error pages are -X0 and -o0, as on the command line */
+      check(SetLiveOptions(live, emptyArgs, fullArgs).IsEmpty(), "filled boxes refused");
+      check(!live->delete_old, "no purge left delete_old on");
+      check(!live->errpage, "no error pages left errpage on");
+      check((live->travel & HTS_TRAVEL_TEST_ALL) != 0, "-t did not set test-all");
+      check(SetLiveOptions(live, fullArgs, emptyArgs).IsEmpty(), "unticked boxes refused");
+      check(live->delete_old && live->errpage, "unticked boxes left a flag off");
+      check((live->travel & HTS_TRAVEL_TEST_ALL) == 0, "-t0 did not clear test-all");
+
+      /* the user is told about a cap and about a refused value */
+      CStringArray capped, junk;
+      b = empty;
+      b.maxrate = "0";
+      b.sockets = "20";
+      LiveOptionArgs(b, defaults, capped);
+      CString said = SetLiveOptions(live, emptyArgs, capped);
+      check(said.Find("-A0") >= 0 && said.Find("-c20") >= 0, "a cap was not reported");
+      check(live->maxrate > 0, "-A0 left the rate without its cap");
+      check(live->maxsoc > 0 && live->maxsoc < 20, "-c20 was not capped");
+      const int maxsoc = live->maxsoc;
+      b = empty;
+      b.sockets = "12abc";
+      LiveOptionArgs(b, defaults, junk);
+      said = SetLiveOptions(live, capped, junk);
+      check(said.Find("refused") >= 0 && said.Find("-c12abc") >= 0, "-c12abc not reported");
+      check(live->maxsoc == maxsoc, "-c12abc changed the sockets");
+
+      /* an option whose box did not change is not sent again */
+      live->timeout = 7;
+      check(SetLiveOptions(live, fullArgs, fullArgs).IsEmpty(), "an unchanged box reported");
+      check(live->timeout == 7, "an unchanged box was sent");
+
+      live->state._hts_in_mirror = 0;
+      hts_free_opt(live);
+      hts_free_opt(defaults);
+      if (nchecks != 55) {
+        fprintf(stderr, "FATAL: live options ran %d checks, expected 55\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
       }
-      printf("mid-crawl no-flags ok on %d checks\n", nchecks);
+      printf("live options ok on %d checks\n", nchecks);
     }
     LANG_SELFTEST_DECODE();
     LANG_SELFTEST_ESCAPE_ORDER();
