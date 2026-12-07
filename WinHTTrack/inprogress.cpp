@@ -924,10 +924,18 @@ void Cinprogress::OnModifyOpt()
 
 // canceller un lien manuellement
 void Cinprogress::StatsBuffer_cancel(int id) {
-  WhttOptGuard guard;
-  httrackp *const opt = guard.live();
-  if (opt != NULL)
-    hts_cancel_file_push(opt, StatsBuffer[id].url_sav);
+  int slot;
+  unsigned int xfer;
+  WHTT_LOCK();
+  const bool shown = StatsBufferCancelTarget(StatsBuffer, NStatsBuffer, id, &slot, &xfer);
+  WHTT_UNLOCK();
+  if (shown) {
+    WhttOptGuard guard;
+    httrackp *const opt = guard.live();
+    // HTS_FALSE: the transfer ended first, or the cancel queue is full.
+    if (opt != NULL && !hts_cancel_transfer(opt, slot, xfer))
+      ATLTRACE(__FUNCTION__ " : transfer %u in slot %d is over\r\n", xfer, slot);
+  }
 }
 void Cinprogress::StatsBuffer_info(int id) {
   WHTT_LOCK();

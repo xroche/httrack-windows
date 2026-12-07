@@ -912,6 +912,95 @@ BOOL CWinHTTrackApp::InitInstance()
       }
       printf("live opt guard ok on %d checks\n", nchecks);
     }
+    /* The progress list drawn from engine transfer rows, and the row Skip cancels. */
+    {
+      static hts_transfer rows[NStatsBuffer + 6];
+      static t_StatsBuffer list[NStatsBuffer];
+      int nchecks = 0;
+      const auto check = [&nchecks](bool ok, const char *what) {
+        if (!ok) {
+          fprintf(stderr, "FATAL: transfer rows: %s\n", what);
+          fflush(stderr);
+          ExitProcess(3);
+        }
+        nchecks++;
+      };
+      const auto row = [](int r, int slot, hts_transfer_state state, int statuscode,
+                          const char *adr, const char *fil) {
+        memset(&rows[r], 0, sizeof(rows[r]));
+        rows[r].struct_size = sizeof(rows[r]);
+        rows[r].slot = slot;
+        rows[r].id = 10 * slot + 1;
+        rows[r].state = state;
+        rows[r].statuscode = statuscode;
+        rows[r].size_total = -1;
+        strcpybuff(rows[r].url_adr, adr);
+        strcpybuff(rows[r].url_fil, fil);
+      };
+      /* engine order: the slot it waits on, then the others from the next slot on */
+      row(0, 3, HTS_TRANSFER_DONE, 200, "www.example.com", "/dir/a.html");
+      rows[0].current = HTS_TRUE;
+      row(1, 4, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/b.html");
+      rows[1].size_done = 300;
+      rows[1].size_total = 1000;
+      row(2, 5, HTS_TRANSFER_OTHER, 0, "www.example.com", "/never.html");
+      row(3, 6, HTS_TRANSFER_DONE, 404, "www.example.com", "/gone.html");
+      row(4, 7, HTS_TRANSFER_CONNECTING, 0, "file://", "/c:/x.html");
+      row(5, 0, HTS_TRANSFER_KEEPALIVE, 0, "www.example.com", "/");
+      row(6, 1, HTS_TRANSFER_FTP, 0, "ftp://ftp.example.com", "/pub/f.zip");
+      strcpybuff(rows[6].info, "RETR");
+      row(7, 2, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/big.bin");
+      rows[7].size_done = 10000;
+      check(StatsBufferFill(list, NStatsBuffer, rows, 8) == 7, "8 rows, one unnamed, fill 7");
+      static const int order[] = { 3, 4, 2, 7, 0, 1, 6 };
+      for (int i = 0; i < 7; i++) {
+        int slot = -1;
+        unsigned int id = 0;
+        check(StatsBufferCancelTarget(list, NStatsBuffer, i, &slot, &id), "a filled row is skippable");
+        check(slot == order[i] && id == (unsigned int) (10 * order[i] + 1),
+              "rows run current, receiving, opening or idle, finished");
+      }
+      {
+        int slot = -1;
+        unsigned int id = 0;
+        check(!StatsBufferCancelTarget(list, NStatsBuffer, 7, &slot, &id), "an idle row is not skippable");
+        check(!StatsBufferCancelTarget(list, NStatsBuffer, -1, &slot, &id), "row -1 is refused");
+        check(!StatsBufferCancelTarget(list, NStatsBuffer, NStatsBuffer, &slot, &id),
+              "a row past the list is refused");
+        check(slot == -1 && id == 0, "a refused row writes nothing");
+      }
+      check(list[7].etat[0] == '\0' && list[7].nom[0] == '\0', "the row after the last is cleared");
+      check(strcmp(list[0].etat, LANG(LANG_F8)) == 0, "a 200 reads ready");
+      check(strcmp(list[0].nom, "www.example.com/dir") == 0 && strcmp(list[0].fichier, "/a.html") == 0,
+            "the name splits at the last slash");
+      check(strcmp(list[1].etat, LANG(LANG_F4)) == 0, "a body read reads receiving");
+      check(list[1].size == 300 && list[1].sizetot == 1000, "a known size is shown as is");
+      check(list[2].size == 10000 % 8192 && list[2].sizetot == 8192, "an unknown size cycles");
+      check(list[2].status == HTS_TRANSFER_RECEIVE, "the detail box gets the state");
+      check(strcmp(list[3].etat, LANG(LANG_F6)) == 0, "connecting reads connect");
+      check(strncmp(list[3].nom, "localhost/", 10) == 0, "file:// reads as localhost");
+      check(strcmp(list[4].etat, LANG(LANG_F8)) == 0, "keep-alive reads ready");
+      check(strcmp(list[5].etat, "ftp: RETR") == 0, "FTP shows its scheme and status text");
+      check(list[6].etat[0] != '\0' && strcmp(list[6].etat, LANG(LANG_F8)) != 0
+              && strcmp(list[6].etat, LANG(LANG_F9)) != 0, "a 404 reads as its status text");
+      for (int r = 0; r < NStatsBuffer + 6; r++)
+        row(r, r, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/many.html");
+      check(StatsBufferFill(list, NStatsBuffer, rows, NStatsBuffer + 6) == NStatsBuffer,
+            "more transfers than rows fill the list and stop");
+      check(StatsBufferFill(list, NStatsBuffer, rows, 0) == 0 && list[0].etat[0] == '\0',
+            "no transfer clears the list");
+      /* the engine queues no cancel for a transfer no published row shows */
+      httrackp *const opt = hts_create_opt();
+      check(HTS_GET_TRANSFERS(opt, rows, 1) == 0, "the first call only turns the copy on");
+      check(!hts_cancel_transfer(opt, 3, 31), "a transfer no row shows is not queued");
+      hts_free_opt(opt);
+      if (nchecks != 35) {
+        fprintf(stderr, "FATAL: transfer rows ran %d checks, expected 35\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("transfer rows ok on %d checks\n", nchecks);
+    }
     /* Same cases as tools/rules-split-test.cpp, now checked against the real MFC CString. */
     {
       CString err;

@@ -98,12 +98,13 @@ typedef struct t_StatsBuffer {
   LLint size;
   LLint sizetot;
   int offset;
-  //
-  int back;
+  // what Skip passes to hts_cancel_transfer(); id 0 on an idle row
+  int slot;
+  unsigned int id;
   //
   int actived;    // pour disabled
   // Transfers dialog (CInfoUrl) detail snapshot, filled under WHTT_LOCK on T2
-  int status;
+  int status;        // hts_transfer_state
   LLint r_size;
   LLint r_totalsize;
   int statuscode;
@@ -528,6 +529,16 @@ BOOL LaunchMirror();
 
 // Defined in Shell.cpp; the Transfers dialog snapshots it under WHTT_LOCK.
 extern t_StatsBuffer StatsBuffer[NStatsBuffer];
+
+struct hts_transfer;
+
+/* Fill the progress list from hts_get_transfers() rows, the slot the engine waits on first.
+   Clears the rows it does not fill and returns how many it filled. */
+int StatsBufferFill(t_StatsBuffer *out, int nout, const struct hts_transfer *rows, int nrows);
+
+/* The slot and transfer id that Skip on list row `row` cancels. false for an idle row. */
+bool StatsBufferCancelTarget(const t_StatsBuffer *rows, int nrows, int row, int *slot,
+                             unsigned int *id);
 
 /* Class */
 class CShellOptions {

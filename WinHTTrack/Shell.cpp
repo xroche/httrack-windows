@@ -1171,6 +1171,169 @@ void __cdecl httrackengine_filesave2(t_hts_callbackarg *carg, httrackp *opt, con
   ATLTRACE(__FUNCTION__ " : saving %s%s as %s (new=%d, modified=%d, notupdated=%d)\r\n", adr, fil, save, is_new, is_modified, not_updated);
 }
 
+/* Which pass of the progress list shows a transfer: 0 receiving, 1 opening or idle,
+   2 finished, -1 never. */
+static int StatsBufferPass(hts_transfer_state state) {
+  switch (state) {
+  case HTS_TRANSFER_RECEIVE:
+    return 0;
+  case HTS_TRANSFER_DNS:
+  case HTS_TRANSFER_CONNECTING:
+  case HTS_TRANSFER_TLS:
+  case HTS_TRANSFER_REQUEST:
+  case HTS_TRANSFER_FTP:
+  case HTS_TRANSFER_KEEPALIVE:
+    return 1;
+  case HTS_TRANSFER_DONE:
+    return 2;
+  default:
+    return -1;
+  }
+}
+
+static void StatsBufferClear(t_StatsBuffer *it) {
+  it->etat[0] = '\0';
+  it->nom[0] = '\0';
+  it->fichier[0] = '\0';
+  it->url_sav[0] = '\0';
+  it->slot = -1;
+  it->id = 0;
+  it->size = 0;
+  it->sizetot = 0;
+}
+
+static void StatsBufferRow(t_StatsBuffer *it, const hts_transfer *t) {
+  // Takes url_adr + '/' + url_fil, each HTS_URLMAXSIZE*2. The buff() macros abort
+  // instead of truncating, so the sum has to fit.
+  char s[HTS_URLMAXSIZE*4];
+
+  switch (t->state) {
+  case HTS_TRANSFER_RECEIVE:
+    strcpybuff(it->etat, LANG(LANG_F4 /*"receive","réception"*/));
+    break;
+  case HTS_TRANSFER_REQUEST:
+    strcpybuff(it->etat, LANG(LANG_F5 /*"request","requète"*/));
+    break;
+  case HTS_TRANSFER_CONNECTING:
+  case HTS_TRANSFER_TLS:
+    strcpybuff(it->etat, LANG(LANG_F6 /*"connect","connexion"*/));
+    break;
+  case HTS_TRANSFER_DNS:
+    strcpybuff(it->etat, LANG(LANG_F7 /*"search","recherche"*/));
+    break;
+  case HTS_TRANSFER_FTP: {
+    // the scheme the URL names, "ftp" when it names none
+    char proto[] = "ftp";
+    const char *const ep = strchr(t->url_adr, ':');
+    const char *const eps = strchr(t->url_adr, '/');
+    if (ep != NULL && eps != NULL && ep < eps && ep - t->url_adr < 4) {
+      proto[0] = '\0';
+      strncatbuff(proto, t->url_adr, (size_t) (ep - t->url_adr));
+    }
+    strcpybuff(it->etat, proto);
+    strcatbuff(it->etat, ": ");
+    strncatbuff(it->etat, t->info, sizeof(it->etat) - 1 - strlen(it->etat));
+    break;
+  }
+  case HTS_TRANSFER_KEEPALIVE:
+    strcpybuff(it->etat, LANG(LANG_F8));
+    break;
+  default:  // HTS_TRANSFER_DONE
+    if (t->statuscode == 200) {
+      strcpybuff(it->etat, LANG(LANG_F8 /*"ready","prêt"*/));
+    } else if (t->statuscode >= 100 && t->statuscode <= 599) {
+      char tempo[256]; tempo[0] = '\0';
+      infostatuscode_sized(tempo, sizeof(tempo), t->statuscode);
+      strcpybuff(it->etat, tempo);
+    } else {
+      strcpybuff(it->etat, LANG(LANG_F9 /*"error","erreur"*/));
+    }
+    break;
+  }
+
+  it->slot = t->slot;
+  it->id = t->id;
+  strcpybuff(it->url_sav, t->url_sav);
+  strcpybuff(it->url_adr, t->url_adr);
+  strcpybuff(it->url_fil, t->url_fil);
+  it->location[0] = '\0';
+  strncatbuff(it->location, t->location, HTS_URLMAXSIZE*2-1);
+  it->contenttype[0] = '\0';
+  strncatbuff(it->contenttype, t->mime, HTS_MIMETYPE_SIZE-1);
+  it->msg[0] = '\0';
+  strncatbuff(it->msg, t->msg, 79);
+  it->status = t->state;
+  it->r_size = t->size_done;
+  it->r_totalsize = t->size_total;
+  it->statuscode = t->statuscode;
+  it->http11 = t->http11;
+  it->is_chunk = t->chunked;
+  it->lien_chunk = t->in_chunk;
+  it->chunk_size = t->chunk_size;
+  it->testmode = t->test_mode;
+  it->head_request = t->head_request;
+  it->notmodified = t->not_modified;
+  it->is_write = t->is_write;
+  it->is_file = t->is_file;
+
+  s[0] = '\0';
+  if (strcmp(t->url_adr, "file://"))
+    strcatbuff(s, t->url_adr);
+  else
+    strcatbuff(s, "localhost");
+  if (t->url_fil[0] != '/')
+    strcatbuff(s, "/");
+  strcatbuff(s, t->url_fil);
+  it->fichier[0] = '\0';
+  {
+    char *const a = strrchr(s, '/');
+    if (a) {
+      strncatbuff(it->fichier, a, 200);
+      *a = '\0';
+    }
+  }
+  // Whole: the cell ellipsizes to its own width, and the tooltip needs it untruncated.
+  strcpybuff(it->nom, s);
+
+  if (t->size_total > 0) {  // taille prédéfinie
+    it->sizetot = t->size_total;
+    it->size = t->size_done;
+  } else if (t->state == HTS_TRANSFER_DONE) {
+    it->sizetot = t->size_done;
+    it->size = t->size_done;
+  } else {  // pas de taille prédéfinie
+    it->sizetot = 8192;
+    it->size = t->size_done % 8192;
+  }
+}
+
+// see Shell.h
+int StatsBufferFill(t_StatsBuffer *out, int nout, const hts_transfer *rows, int nrows) {
+  int index = 0;
+  for (int i = 0; i < nout; i++)
+    StatsBufferClear(&out[i]);
+  for (int k = 0; k < 2; k++) {        // 0: lien en cours 1: autres liens
+    for (int pass = 0; pass < 3; pass++) {
+      for (int r = 0; r < nrows && index < nout; r++) {
+        const hts_transfer *const t = &rows[r];
+        if ((t->current != HTS_FALSE) == (k == 0) && StatsBufferPass(t->state) == pass)
+          StatsBufferRow(&out[index++], t);
+      }
+    }
+  }
+  return index;
+}
+
+// see Shell.h
+bool StatsBufferCancelTarget(const t_StatsBuffer *rows, int nrows, int row, int *slot,
+                             unsigned int *id) {
+  if (row < 0 || row >= nrows || rows[row].etat[0] == '\0' || rows[row].id == 0)
+    return false;
+  *slot = rows[row].slot;
+  *id = rows[row].id;
+  return true;
+}
+
 // Le routine la plus utile sans doute: elle refresh les tableaux
 // C'est la 2e routine en thread qui assure le refresh graphique
 // (plus efficace)
@@ -1180,9 +1343,6 @@ int __cdecl httrackengine_loop(t_hts_callbackarg *carg, httrackp *opt,
                                int lien_n,int lien_tot,
                                int stat_time,
                                hts_stat_struct* stats) {    // appelé à chaque boucle de HTTrack
-  // Takes url_adr + '/' + url_fil, each HTS_URLMAXSIZE*2 in lien_back. The buff()
-  // macros abort instead of truncating, so the sum has to fit.
-  static char s[HTS_URLMAXSIZE*4]="";  // utilisé plus loin
   int stat_written=-1;
   int stat_updated=-1;
   int stat_errors=-1;
@@ -1349,154 +1509,20 @@ int __cdecl httrackengine_loop(t_hts_callbackarg *carg, httrackp *opt,
       
       // parcourir registre des liens
       if (back_index>=0) {  // seulement si index passé
-        int j,k;
-        int index=0;
-        int ok=0;         // idem
-
-        {
-          int i;
-          for(i=0;i<NStatsBuffer;i++) {
-            strcpybuff(StatsBuffer[i].etat,"");
-            strcpybuff(StatsBuffer[i].nom,"");
-            strcpybuff(StatsBuffer[i].fichier,"");
-            strcpybuff(StatsBuffer[i].url_sav,"");
-            StatsBuffer[i].back=NULL;
-            StatsBuffer[i].size=0;
-            StatsBuffer[i].sizetot=0;
+        // Engine rows, only touched under WhttMutex. Each row is about 9 KB, hence the heap.
+        static hts_transfer *rows = NULL;
+        static int nalloc = 0;
+        int n = hts_get_transfers(opt, NULL, 0, sizeof(hts_transfer));
+        if (n > nalloc) {
+          hts_transfer *const grown = (hts_transfer*) realloct(rows, (size_t) n * sizeof(hts_transfer));
+          if (grown != NULL) {
+            rows = grown;
+            nalloc = n;
           }
         }
-        for(k=0;k<2;k++) {    // 0: lien en cours 1: autres liens
-          for(j=0;(j<3) && (index<NStatsBuffer);j++) {  // passe de priorité
-            int _i;
-            for(_i=0+k;(_i< max(back_max*k,1) ) && (index<NStatsBuffer);_i++) {  // no lien
-              int i=(back_index+_i)%back_max;    // commencer par le "premier" (l'actuel)
-              if (back[i].status>=0) {     // signifie "lien actif"
-                // int ok=0;  // OPTI
-                ok=0;
-                switch(j) {
-                case 0:     // prioritaire
-                  if ((back[i].status>0) && (back[i].status<99)) {
-                    strcpybuff(StatsBuffer[index].etat,LANG(LANG_F4 /*"receive","réception"*/)); ok=1;
-                  }
-                  break;
-                case 1:
-                  if (back[i].status==99) {
-                    strcpybuff(StatsBuffer[index].etat,LANG(LANG_F5 /*"request","requète"*/)); ok=1;
-                  }
-                  else if (back[i].status==STATUS_CONNECTING) {
-                    strcpybuff(StatsBuffer[index].etat,LANG(LANG_F6 /*"connect","connexion"*/)); ok=1;
-                  }
-                  else if (back[i].status==101) {
-                    strcpybuff(StatsBuffer[index].etat,LANG(LANG_F7 /*"search","recherche"*/)); ok=1;
-                  }
-                  else if (back[i].status==1000) {    // ohh le beau ftp
-										char proto[] = "ftp";
-										if (back[i].url_adr[0]) {
-											char* ep = strchr(back[i].url_adr, ':');
-											char* eps = strchr(back[i].url_adr, '/');
-											int count;
-											if (ep != NULL && ep < eps && (count = (int) (ep - back[i].url_adr) ) < 4) {
-												proto[0] = '\0';
-												strncat(proto, back[i].url_adr, count);
-											}
-										}
-                    sprintf(StatsBuffer[index].etat,"%s: %s",proto,back[i].info); ok=1;
-                  }
-                  else if (back[i].status==102) {         // SSL handshake
-                    strcpybuff(StatsBuffer[index].etat,LANG(LANG_F6 /*"connect","connexion"*/)); ok=1;
-                  }
-                  else if (back[i].status==STATUS_ALIVE) {         // waiting (keep-alive)
-                    strcpybuff(StatsBuffer[index].etat,LANG(LANG_F8)); ok=1;
-                  }
-                  break;
-                default:
-                  if (back[i].status==0) {  // prêt
-                    if ((back[i].r.statuscode==200)) {
-                      strcpybuff(StatsBuffer[index].etat,LANG(LANG_F8 /*"ready","prêt"*/)); ok=1;
-                    }
-                    else if ((back[i].r.statuscode>=100) && (back[i].r.statuscode<=599)) {
-                      char tempo[256]; tempo[0]='\0';
-                      infostatuscode_sized(tempo, sizeof(tempo), back[i].r.statuscode);
-                      strcpybuff(StatsBuffer[index].etat,tempo); ok=1;
-                    }
-                    else {
-                      strcpybuff(StatsBuffer[index].etat,LANG(LANG_F9 /*"error","erreur"*/)); ok=1;
-                    }
-                  }
-                  break;
-                }
-                
-                if (ok) {
-                  // OPTI int l;
-                  // OPTI int M=32;     // longueur
-                  // OPTI char s[HTS_URLMAXSIZE*2]="";
-                  //
-                  StatsBuffer[index].back=i;        // index pour + d'infos
-                  //
-                  s[0]='\0';
-                  strcpybuff(StatsBuffer[index].url_sav,back[i].url_sav);   // pour cancel
-                  strcpybuff(StatsBuffer[index].url_adr,back[i].url_adr);
-                  strcpybuff(StatsBuffer[index].url_fil,back[i].url_fil);
-                  StatsBuffer[index].location[0]='\0';
-                  strncatbuff(StatsBuffer[index].location,back[i].location_buffer,HTS_URLMAXSIZE*2-1);
-                  StatsBuffer[index].contenttype[0]='\0';
-                  strncatbuff(StatsBuffer[index].contenttype,back[i].r.contenttype,HTS_MIMETYPE_SIZE-1);
-                  StatsBuffer[index].msg[0]='\0';
-                  strncatbuff(StatsBuffer[index].msg,back[i].r.msg,79);
-                  StatsBuffer[index].status=back[i].status;
-                  StatsBuffer[index].r_size=back[i].r.size;
-                  StatsBuffer[index].r_totalsize=back[i].r.totalsize;
-                  StatsBuffer[index].statuscode=back[i].r.statuscode;
-                  StatsBuffer[index].http11=back[i].r.req.http11;
-                  StatsBuffer[index].is_chunk=back[i].r.is_chunk;
-                  StatsBuffer[index].lien_chunk=back[i].is_chunk;
-                  StatsBuffer[index].chunk_size=back[i].chunk_size;
-                  StatsBuffer[index].testmode=back[i].testmode;
-                  StatsBuffer[index].head_request=back[i].head_request;
-                  StatsBuffer[index].notmodified=back[i].r.notmodified;
-                  StatsBuffer[index].is_write=back[i].r.is_write;
-                  StatsBuffer[index].is_file=back[i].r.is_file;
-                  if (strcmp(back[i].url_adr,"file://"))
-                    strcatbuff(s,back[i].url_adr);
-                  else
-                    strcatbuff(s,"localhost");
-                  if (back[i].url_fil[0]!='/')
-                    strcatbuff(s,"/");
-                  strcatbuff(s,back[i].url_fil);
-                  
-                  StatsBuffer[index].fichier[0]='\0';
-                  {
-                    char* a=strrchr(s,'/');
-                    if (a) {
-                      strncatbuff(StatsBuffer[index].fichier,a,200);
-                      *a='\0';
-                    }
-                  }
-                  
-                  // Whole: the cell ellipsizes to its own width, and the tooltip needs it untruncated.
-                  strcpybuff(StatsBuffer[index].nom,s);
-                  
-                  //if (back[i].url_fil[0]!='/') printf("/");
-                  
-                  if (back[i].r.totalsize>0) {  // taille prédéfinie
-                    StatsBuffer[index].sizetot=back[i].r.totalsize;
-                    StatsBuffer[index].size=back[i].r.size;
-                  } else {  // pas de taille prédéfinie
-                    if (back[i].status==0) {  // prêt
-                      StatsBuffer[index].sizetot=back[i].r.size;
-                      StatsBuffer[index].size=back[i].r.size;
-                    } else {
-                      StatsBuffer[index].sizetot=8192;
-                      StatsBuffer[index].size=(back[i].r.size % 8192);
-                    }
-                  }
-                  index++;
-                }
-              }
-            }
-          }
-        }
-    }
+        n = HTS_GET_TRANSFERS(opt, rows, (size_t) nalloc);
+        StatsBufferFill(StatsBuffer, NStatsBuffer, rows, max(min(n, nalloc), 0));
+      }
     
 #if SHELL_MULTITHREAD
     SInfo.refresh=1;     // on signale qu'il faut faire un refresh!

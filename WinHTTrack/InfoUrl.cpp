@@ -139,35 +139,27 @@ const char* ToStatuscode(int statuscode) {
   }
 }
 
+// i is a hts_transfer_state
 const char* ToStatus(int i) {
   switch(i) {
-  case 0:
+  case HTS_TRANSFER_DONE:
     return "ready";
-    break;
-  case 1:
+  case HTS_TRANSFER_RECEIVE:
     return "receiving";
-    break;
-  case 101:
+  case HTS_TRANSFER_DNS:
     return "searching dns";
-    break;
-  case 100:
+  case HTS_TRANSFER_CONNECTING:
     return "waiting for connection";
-    break;
-  case 99:
+  case HTS_TRANSFER_TLS:
+    return "TLS handshake";
+  case HTS_TRANSFER_REQUEST:
     return "receiving header";
-    break;
-  case 98:
-    return "receiving chunk header";
-    break;
-  case 1000:
+  case HTS_TRANSFER_FTP:
     return "ftp session";
-    break;
-  case -1:
-    return "empty";
-    break;
+  case HTS_TRANSFER_KEEPALIVE:
+    return "waiting (keep-alive)";
   default:
     return "unknown";
-    break;
   }
 }
 
