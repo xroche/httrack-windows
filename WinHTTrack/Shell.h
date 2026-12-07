@@ -246,8 +246,8 @@ void WhttOptSetEngineRunning(BOOL running);
 /* Mark global_opt as handed to hts_main2(), so a free waits for that mirror to stop. */
 void WhttOptSetMainStarted();
 
-/* OPT's mirror crashed or did not stop in time, so the next free leaks it at once. A no-op
-   once OPT is no longer global_opt. */
+/* OPT's mirror crashed, so the next free leaks it at once. A no-op once OPT is no longer
+   global_opt. */
 void WhttOptAbandon(const httrackp *opt);
 
 /* Free global_opt, create its replacement and drop the engine's claim. Returns FALSE when
@@ -257,6 +257,9 @@ BOOL WhttOptRecreate(int waitMs = WHTT_OPT_STOP_WAIT_MS);
 /* Free global_opt for the last time, when the application goes away. Returns as
    WhttOptRecreate() does. */
 BOOL WhttOptDestroy(int waitMs = WHTT_OPT_STOP_WAIT_MS);
+
+/* How many option sets the two calls above have freed. Exposed for --selftest. */
+LONG WhttOptFreeCount();
 
 /* Hook every engine callback the GUI uses on OPT. Exposed for --selftest. */
 void WhttChainCallbacks(httrackp *opt);

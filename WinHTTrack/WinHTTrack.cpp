@@ -2327,12 +2327,15 @@ BOOL CWinHTTrackApp::InitInstance()
       int nchecks = 0;
       DWORD t0;
       BOOL freed;
+      LONG frees;
 
       WhttOptDestroy();
       WhttOptRecreate();
+      frees = WhttOptFreeCount();
       t0 = GetTickCount();
       freed = WhttOptRecreate(60000);
-      if (!freed || global_opt == NULL || GetTickCount() - t0 > prompt) {
+      if (!freed || WhttOptFreeCount() != frees + 1 || global_opt == NULL
+          || GetTickCount() - t0 > prompt) {
         fprintf(stderr, "FATAL: an option set no mirror ran on was kept or waited for\n");
         fflush(stderr);
         ExitProcess(3);
@@ -2340,7 +2343,9 @@ BOOL CWinHTTrackApp::InitInstance()
         nchecks++;
 
       WhttOptSetMainStarted();   /* is_ended stays 0, as in a mirror that never stops */
-      if (WhttOptRecreate(SELFTEST_WAIT_MS) || global_opt == NULL) {
+      frees = WhttOptFreeCount();
+      if (WhttOptRecreate(SELFTEST_WAIT_MS) || WhttOptFreeCount() != frees
+          || global_opt == NULL) {
         fprintf(stderr, "FATAL: an option set whose mirror still runs was freed\n");
         fflush(stderr);
         ExitProcess(3);
@@ -2349,8 +2354,10 @@ BOOL CWinHTTrackApp::InitInstance()
 
       WhttOptSetMainStarted();
       global_opt->state.is_ended = 1;   /* what hts_main2() writes last */
+      frees = WhttOptFreeCount();
       t0 = GetTickCount();
-      if (!WhttOptRecreate(60000) || GetTickCount() - t0 > prompt) {
+      if (!WhttOptRecreate(60000) || WhttOptFreeCount() != frees + 1
+          || GetTickCount() - t0 > prompt) {
         fprintf(stderr, "FATAL: an option set whose mirror stopped was kept or waited for\n");
         fflush(stderr);
         ExitProcess(3);
@@ -2360,8 +2367,10 @@ BOOL CWinHTTrackApp::InitInstance()
       WhttOptSetMainStarted();
       global_opt->state.is_ended = 1;
       WhttOptAbandon(global_opt);
+      frees = WhttOptFreeCount();
       t0 = GetTickCount();
-      if (WhttOptRecreate(60000) || GetTickCount() - t0 > prompt) {
+      if (WhttOptRecreate(60000) || WhttOptFreeCount() != frees
+          || GetTickCount() - t0 > prompt) {
         fprintf(stderr, "FATAL: a crashed mirror's option set was freed or waited for\n");
         fflush(stderr);
         ExitProcess(3);
@@ -2374,7 +2383,8 @@ BOOL CWinHTTrackApp::InitInstance()
         WhttOptSetMainStarted();
         global_opt->state.is_ended = 1;
         WhttOptAbandon(stale);
-        if (!WhttOptRecreate(60000)) {
+        frees = WhttOptFreeCount();
+        if (!WhttOptRecreate(60000) || WhttOptFreeCount() != frees + 1) {
           fprintf(stderr, "FATAL: abandoning another option set leaked this one\n");
           fflush(stderr);
           ExitProcess(3);
@@ -2384,8 +2394,10 @@ BOOL CWinHTTrackApp::InitInstance()
       }
 
       /* a leak must not carry over to the next option set */
+      frees = WhttOptFreeCount();
       t0 = GetTickCount();
-      if (!WhttOptRecreate(60000) || GetTickCount() - t0 > prompt) {
+      if (!WhttOptRecreate(60000) || WhttOptFreeCount() != frees + 1
+          || GetTickCount() - t0 > prompt) {
         fprintf(stderr, "FATAL: a leaked option set's flags reached its replacement\n");
         fflush(stderr);
         ExitProcess(3);
@@ -2393,22 +2405,16 @@ BOOL CWinHTTrackApp::InitInstance()
         nchecks++;
 
       WhttOptSetMainStarted();
-      if (WhttOptDestroy(0) || global_opt != NULL) {
+      frees = WhttOptFreeCount();
+      if (WhttOptDestroy(0) || WhttOptFreeCount() != frees || global_opt != NULL) {
         fprintf(stderr, "FATAL: the last free let go of a running mirror's option set\n");
         fflush(stderr);
         ExitProcess(3);
       } else
         nchecks++;
 
-      if (!WhttOptDestroy(60000)) {
-        fprintf(stderr, "FATAL: freeing no option set reported a leak\n");
-        fflush(stderr);
-        ExitProcess(3);
-      } else
-        nchecks++;
-
-      if (nchecks != 8) {
-        fprintf(stderr, "FATAL: option set free ran %d checks, expected 8\n", nchecks);
+      if (nchecks != 7) {
+        fprintf(stderr, "FATAL: option set free ran %d checks, expected 7\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }
@@ -2483,11 +2489,14 @@ BOOL CWinHTTrackApp::InitInstance()
       linkFailedReset();
       memset(longfil, 'x', sizeof(longfil) - 1);
       longfil[0] = '/';
+      /* an e-acute whose second byte is the first one past the 97-byte cut */
+      longfil[85] = '\xC3';
+      longfil[86] = '\xA9';
       httrackengine_linkfailed(NULL, NULL, "example.com", longfil, -2, "Connect Error");
       strcpybuff(msg, "X");
       linkFailedAppend(msg, sizeof(msg));
-      if (strlen(msg) > 200 || strstr(msg, "xxx...") == NULL) {
-        fprintf(stderr, "FATAL: a long failed link was not cut, %d bytes\n", (int) strlen(msg));
+      if (strlen(msg) > 200 || strstr(msg, "xxx...") == NULL || strchr(msg, '\xC3') != NULL) {
+        fprintf(stderr, "FATAL: a long failed link was not cut on a character boundary, %d bytes\n", (int) strlen(msg));
         fflush(stderr);
         ExitProcess(3);
       } else

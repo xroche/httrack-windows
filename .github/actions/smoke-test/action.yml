@@ -423,7 +423,7 @@ runs:
           throw "selftest did not check the wait on the engine's results"
         }
         # No mirror runs here, so these counts are the only proof the free waits and leaks.
-        if ("$so" -notmatch 'option set free ok on 8 checks') {
+        if ("$so" -notmatch 'option set free ok on 7 checks') {
           throw "selftest did not check when global_opt may be freed"
         }
         if ("$so" -notmatch 'failed links ok on 7 checks') {

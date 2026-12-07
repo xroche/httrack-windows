@@ -155,6 +155,7 @@ static BOOL WhttOptMainStarted = FALSE;
 static BOOL WhttOptAbandoned = FALSE;
 /* Serializes the frees, which wait outside WhttOptLock. */
 static CRITICAL_SECTION WhttOptReleaseLock;
+static LONG WhttOptFrees = 0;   /* under WhttOptLock */
 
 // see Shell.h
 void WhttOptInit() {
@@ -226,8 +227,10 @@ static BOOL WhttOptRelease(BOOL recreate, int waitMs) {
   WhttOptEngineRunning = FALSE;
   WhttOptMainStarted = FALSE;
   WhttOptAbandoned = FALSE;
-  if (opt != NULL && stopped)
+  if (opt != NULL && stopped) {
     hts_free_opt(opt);
+    WhttOptFrees++;
+  }
   global_opt = recreate ? hts_create_opt() : NULL;
   LeaveCriticalSection(&WhttOptLock);
   LeaveCriticalSection(&WhttOptReleaseLock);
@@ -242,6 +245,16 @@ BOOL WhttOptRecreate(int waitMs) {
 // see Shell.h
 BOOL WhttOptDestroy(int waitMs) {
   return WhttOptRelease(FALSE, waitMs);
+}
+
+// see Shell.h
+LONG WhttOptFreeCount() {
+  LONG n;
+
+  EnterCriticalSection(&WhttOptLock);
+  n = WhttOptFrees;
+  LeaveCriticalSection(&WhttOptLock);
+  return n;
 }
 
 // Fonctionnement des THREADS:
@@ -1199,8 +1212,13 @@ void __cdecl httrackengine_linkfailed(t_hts_callbackarg *carg, httrackp *opt,
 
     entry.Format("%s%s (%s)", adr != NULL ? adr : "", fil != NULL ? fil : "",
                  msg != NULL ? msg : "");
-    if (entry.GetLength() > LINKFAILED_ENTRY_MAX)
-      entry = entry.Left(LINKFAILED_ENTRY_MAX - 3) + "...";
+    if (entry.GetLength() > LINKFAILED_ENTRY_MAX) {
+      int cut = LINKFAILED_ENTRY_MAX - 3;
+      /* never split a UTF-8 character, whose tail bytes are 10xxxxxx */
+      for (int k = 0; k < 3 && ((unsigned char) entry[cut] & 0xC0) == 0x80; k++)
+        cut--;
+      entry = entry.Left(cut) + "...";
+    }
     linkFailedList += "\n  " + entry;
   }
   WHTT_UNLOCK();
@@ -2029,16 +2047,11 @@ void __cdecl RunBackRobot(void* al_p) {
     WHTT_LOCK();
     termine=1;
     WHTT_UNLOCK();
-    /* hts_main2() has returned, so the results are final. Raise it first: lance() reads
-       them and needs nothing from the wait below. */
-    SetEvent(resultsReady);
-    /* A crash never marks the mirror ended, so waiting for it would only stall. */
-    if (opt != NULL
-        && (HTTRACK_result == -100 || !hts_wait_stopped(opt, WHTT_OPT_STOP_WAIT_MS))) {
-      ATLTRACE(__FUNCTION__ " : the mirror did not stop, so its option set is leaked\r\n");
+    /* A crash never marks the mirror ended, so the next free must not wait for it. */
+    if (opt != NULL && HTTRACK_result == -100)
       WhttOptAbandon(opt);
-    }
-    hts_uninit();
+    /* Last use of opt and of engine state: the next mirror may free opt once this is raised. */
+    SetEvent(resultsReady);
 
     freeEngineArgv(argv);
 }
