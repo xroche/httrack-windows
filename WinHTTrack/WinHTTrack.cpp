@@ -634,12 +634,17 @@ BOOL CWinHTTrackApp::InitInstance()
   hts_set_error_callback(httrackErrorCallback);
   hts_init();
 
-  /* A DLL whose option set is smaller than our headers' would be written past its end;
-     a larger one is a newer engine, which only appends fields. */
-  if (hts_sizeof_opt() < sizeof(httrackp)) {
-    AfxMessageBox("libhttrack.dll is older than this WinHTTrack. Please reinstall WinHTTrack.",
-                  MB_ICONSTOP);
-    ExitProcess(1);
+  /* Refuse a libhttrack.dll whose structs our headers would misread. */
+  {
+    const char *const abi = HTS_ABI_CHECK();
+
+    if (abi != NULL) {
+      CString msg;
+      msg.Format("libhttrack.dll does not match this WinHTTrack (%s). Please reinstall WinHTTrack.",
+                 abi);
+      AfxMessageBox(msg, MB_ICONSTOP);
+      ExitProcess(1);
+    }
   }
 
   WhttMutex = CreateMutex(NULL,FALSE,NULL);

@@ -1897,7 +1897,7 @@ void __cdecl RunBackRobot(void* al_p) {
       /* The new window already takes clicks, so free, clear and create must be one step.
          This thread is the only writer, so the reads below need no guard. */
       WhttOptRecreate();
-      assert(global_opt->size_httrackp == sizeof(httrackp));
+      assert(global_opt->size_httrackp >= sizeof(httrackp));
 
       CHAIN_FUNCTION(global_opt, init, httrackengine_init, NULL);
       CHAIN_FUNCTION(global_opt, uninit, httrackengine_uninit, NULL);
@@ -2068,7 +2068,7 @@ void firstLineOf(const char *msg, char *dest, size_t size) {
 const httrackp* WhttEngineDefaults() {
   static httrackp *const defaults = hts_create_opt();
 
-  assert(defaults->size_httrackp == sizeof(httrackp));
+  assert(defaults->size_httrackp >= sizeof(httrackp));
   return defaults;
 }
 
