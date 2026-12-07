@@ -340,6 +340,10 @@ runs:
         if ("$so" -notmatch 'live opt guard ok on 4 checks') {
           throw "selftest did not check the live option guard"
         }
+        # A quoted URL or rule aborts the mirror, so the launch names it first.
+        if ("$so" -notmatch 'launch check ok on 19 checks') {
+          throw "selftest did not check the words a mirror launch refuses"
+        }
         # A rule the splitter mangles reaches the engine as --host-alias "" and aborts the
         # mirror, and a checkmark on a preset the box only partly holds deletes the rest.
         if ("$so" -notmatch 'rule splitting ok on 158 checks') {

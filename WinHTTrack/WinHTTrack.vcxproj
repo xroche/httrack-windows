@@ -209,6 +209,9 @@
     <ClCompile Include="argv-caps.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="launch-check.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="cookie-file.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>

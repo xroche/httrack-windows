@@ -797,6 +797,23 @@ BOOL CWinHTTrackApp::InitInstance()
       }
       printf("rule splitting ok on %d checks\n", nchecks);
     }
+    /* The words a launch refuses, asked of the engine this build ships. */
+    {
+      CString err;
+      const int nchecks = launchCheckCases(&err);
+
+      if (nchecks == 0) {
+        fprintf(stderr, "FATAL: launch check: %s\n", (LPCSTR) err);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      if (nchecks != 19) {
+        fprintf(stderr, "FATAL: launch check ran %d checks, expected 19\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("launch check ok on %d checks\n", nchecks);
+    }
     /* Same cases as tools/cookie-file-test.cpp, now checked against the real MFC CString. */
     {
       CString err;
