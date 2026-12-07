@@ -963,12 +963,11 @@ BOOL CWinHTTrackApp::InitInstance()
       check(StatsBufferFill(list, NStatsBuffer, rows, 11) == 10, "11 rows, one unnamed, fill 10");
       static const int order[] = { 3, 4, 2, 7, 8, 9, 10, 0, 1, 6 };
       for (int i = 0; i < 10; i++) {
-        const t_DrawnTransfer drawn = DrawnTransferOf(&list[i]);
-        check(drawn.slot == order[i] && drawn.id == (unsigned int) (10 * order[i] + 1),
+        check(list[i].slot == order[i] && list[i].id == (unsigned int) (10 * order[i] + 1),
               "rows run current, receiving, opening or idle, finished");
       }
       for (int i = 10; i < NStatsBuffer; i++)
-        check(list[i].etat[0] == '\0' && list[i].nom[0] == '\0' && DrawnTransferOf(&list[i]).id == 0,
+        check(list[i].etat[0] == '\0' && list[i].nom[0] == '\0' && list[i].id == 0,
               "rows after the last filled one are cleared");
       check(strcmp(list[0].etat, LANG(LANG_F8)) == 0, "a 200 reads ready");
       check(list[0].size == 500 && list[0].sizetot == 500, "a finished file of unknown size reads full");
@@ -991,36 +990,54 @@ BOOL CWinHTTrackApp::InitInstance()
       static int cancelSlot;
       static unsigned int cancelId;
       static int cancelCalls;
+      static hts_boolean cancelAnswer;
       const WhttCancelTransferFn fake = [](httrackp *, int slot, unsigned int id) -> hts_boolean {
         cancelSlot = slot;
         cancelId = id;
         cancelCalls++;
-        return HTS_TRUE;
+        return cancelAnswer;
       };
+      static t_DrawnTransfer drawn[NStatsBuffer];
       httrackp *const opt = hts_create_opt();
-      const t_DrawnTransfer drawn = DrawnTransferOf(&list[1]);
+      PaintDrawnRows(drawn, list, NStatsBuffer, false);
       check(StatsBufferFill(list, NStatsBuffer, rows + 3, 8) == 8 && list[1].slot != 4,
             "a refill moves another transfer into the row");
-      check(CancelDrawnTransfer(opt, drawn, fake) && cancelSlot == 4 && cancelId == 41,
-            "Skip passes the drawn slot and id");
-      const t_DrawnTransfer idle = { -1, 0 };
-      check(!CancelDrawnTransfer(opt, idle, fake) && !CancelDrawnTransfer(NULL, drawn, fake)
-              && cancelCalls == 1, "an idle row or a finished mirror cancels nothing");
+      cancelAnswer = HTS_TRUE;
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 1, fake) == WHTT_SKIP_QUEUED
+              && cancelSlot == 4 && cancelId == 41, "Skip cancels the painted transfer");
+      cancelAnswer = HTS_FALSE;
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 2, fake) == WHTT_SKIP_REFUSED
+              && cancelSlot == 2 && cancelId == 21, "a refused cancel is reported");
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 10, fake) == WHTT_SKIP_NONE
+              && SkipDrawnRow(NULL, drawn, NStatsBuffer, 1, fake) == WHTT_SKIP_NONE
+              && SkipDrawnRow(opt, drawn, NStatsBuffer, NStatsBuffer, fake) == WHTT_SKIP_NONE
+              && cancelCalls == 2, "an idle row, no mirror or a row past the list cancels nothing");
+      PaintDrawnRows(drawn, list, NStatsBuffer, true);
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 0, fake) == WHTT_SKIP_SCAN && cancelCalls == 2,
+            "Skip on the scan row cancels the scan");
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 1, fake) == WHTT_SKIP_REFUSED
+              && cancelSlot == list[1].slot, "the rows under the scan row keep their transfers");
+      PaintDrawnRows(drawn, list, NStatsBuffer, false);
+      check(!drawn[0].scan && drawn[0].id == list[0].id, "row 0 shows its transfer once the scan ends");
       hts_free_opt(opt);
-      /* the engine names a waited-on slot it does not classify, which takes no row */
+      /* a current slot in a state the GUI does not name gets no row */
       row(0, 5, HTS_TRANSFER_OTHER, 0, "www.example.com", "/odd.html");
       rows[0].current = HTS_TRUE;
       row(1, 6, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/next.html");
       check(StatsBufferFill(list, NStatsBuffer, rows, 2) == 1 && list[0].slot == 6,
             "an unnamed current slot is skipped");
+      row(0, 1, HTS_TRANSFER_FTP, 0, "abcd://ftp.example.com", "/pub/f.zip");
+      strcpybuff(rows[0].info, "RETR");
+      check(StatsBufferFill(list, NStatsBuffer, rows, 1) == 1 && strcmp(list[0].etat, "ftp: RETR") == 0,
+            "a scheme of four letters or more reads ftp");
       for (int r = 0; r < NStatsBuffer + 6; r++)
         row(r, r, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/many.html");
       check(StatsBufferFill(list, NStatsBuffer, rows, NStatsBuffer + 6) == NStatsBuffer,
             "more transfers than rows fill the list and stop");
       check(StatsBufferFill(list, NStatsBuffer, rows, 0) == 0 && list[0].etat[0] == '\0',
             "no transfer clears the list");
-      if (nchecks != 37) {
-        fprintf(stderr, "FATAL: transfer rows ran %d checks, expected 37\n", nchecks);
+      if (nchecks != 42) {
+        fprintf(stderr, "FATAL: transfer rows ran %d checks, expected 42\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }

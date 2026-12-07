@@ -1323,18 +1323,26 @@ int StatsBufferFill(t_StatsBuffer *out, int nout, const hts_transfer *rows, int 
 }
 
 // see Shell.h
-t_DrawnTransfer DrawnTransferOf(const t_StatsBuffer *it) {
-  t_DrawnTransfer drawn = { -1, 0 };
-  if (it->etat[0] != '\0') {
-    drawn.slot = it->slot;
-    drawn.id = it->id;
+void PaintDrawnRows(t_DrawnTransfer *drawn, const t_StatsBuffer *list, int n, bool scanning) {
+  for (int i = 0; i < n; i++) {
+    const bool idle = list[i].etat[0] == '\0';
+    drawn[i].scan = scanning && i == 0;
+    drawn[i].slot = idle || drawn[i].scan ? -1 : list[i].slot;
+    drawn[i].id = idle || drawn[i].scan ? 0 : list[i].id;
   }
-  return drawn;
 }
 
 // see Shell.h
-bool CancelDrawnTransfer(httrackp *opt, const t_DrawnTransfer &row, WhttCancelTransferFn cancel) {
-  return opt != NULL && row.id != 0 && cancel(opt, row.slot, row.id) != HTS_FALSE;
+WhttSkip SkipDrawnRow(httrackp *opt, const t_DrawnTransfer *drawn, int n, int row,
+                      WhttCancelTransferFn cancel) {
+  if (row < 0 || row >= n || opt == NULL)
+    return WHTT_SKIP_NONE;
+  if (drawn[row].scan)
+    return WHTT_SKIP_SCAN;
+  if (drawn[row].id == 0)
+    return WHTT_SKIP_NONE;
+  return cancel(opt, drawn[row].slot, drawn[row].id) != HTS_FALSE ? WHTT_SKIP_QUEUED
+                                                                  : WHTT_SKIP_REFUSED;
 }
 
 // Le routine la plus utile sans doute: elle refresh les tableaux
@@ -1700,7 +1708,6 @@ int inprogress_refresh() {
               st = StatsBuffer[i].fichier;
               st.Replace("&", "&&");
               SetWindowTextUTF8(inprogress->element[4][i], st);
-              inprogress->m_drawn[i] = DrawnTransferOf(&StatsBuffer[i]);
               
               if ((strlen(StatsBuffer[i].etat)==0) != StatsBuffer[i].actived) {
                 StatsBuffer[i].actived=!StatsBuffer[i].actived;
@@ -1722,9 +1729,9 @@ int inprogress_refresh() {
           SetWindowTextCP(inprogress->element[0][0], LANG(LANG_F14 /*"scanning","parcours"*/));
           SetWindowTextUTF8(inprogress->element[1][0], StatsBuffer[0].nom);
           SetWindowTextCP(inprogress->element[4][0], "");
-          inprogress->m_drawn[0].id = 0;   // Skip cancels the scan on this row
           //inprogress->element[0][1]->SetWindowTextCP(this, );
         }
+        PaintDrawnRows(inprogress->m_drawn, StatsBuffer, NStatsBuffer, parsing != 0);
         
       }
       {

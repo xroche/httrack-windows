@@ -295,20 +295,7 @@ void Cinprogress::OnClose()
 }
 
 void Cinprogress::Onsk0()  {
-  int parsing;
-  {
-    WhttOptGuard guard;
-    httrackp *const opt = guard.live();
-    parsing = (opt != NULL) ? hts_is_parsing(opt, -1) : 0;
-    if (parsing) {
-      if (hts_is_testing(opt))
-        hts_cancel_test(opt);     // cancel test
-      /*else*/
-      hts_cancel_parsing(opt);  // cancel parsing
-    }
-  }
-  if (!parsing)
-    StatsBuffer_cancel(0);
+  StatsBuffer_cancel(0);
 }
 void Cinprogress::Onsk1()  {
   StatsBuffer_cancel(1);
@@ -925,14 +912,24 @@ void Cinprogress::OnModifyOpt()
 
 // canceller un lien manuellement
 void Cinprogress::StatsBuffer_cancel(int row) {
-  if (row < 0 || row >= NStatsBuffer)
-    return;
+  t_DrawnTransfer drawn[NStatsBuffer];
   WHTT_LOCK();
-  const t_DrawnTransfer drawn = m_drawn[row];
+  memcpy(drawn, m_drawn, sizeof(drawn));
   WHTT_UNLOCK();
   WhttOptGuard guard;
-  if (!CancelDrawnTransfer(guard.live(), drawn, hts_cancel_transfer))
-    ATLTRACE(__FUNCTION__ " : transfer %u in slot %d not queued\r\n", drawn.id, drawn.slot);
+  httrackp *const opt = guard.live();
+  switch (SkipDrawnRow(opt, drawn, NStatsBuffer, row, hts_cancel_transfer)) {
+  case WHTT_SKIP_SCAN:
+    if (hts_is_testing(opt))
+      hts_cancel_test(opt);
+    hts_cancel_parsing(opt);
+    break;
+  case WHTT_SKIP_REFUSED:
+    ATLTRACE(__FUNCTION__ " : transfer %u in slot %d not queued\r\n", drawn[row].id, drawn[row].slot);
+    break;
+  default:
+    break;
+  }
 }
 void Cinprogress::StatsBuffer_info(int id) {
   WHTT_LOCK();

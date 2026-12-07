@@ -536,20 +536,30 @@ struct hts_transfer;
    Clears the rows it does not fill and returns how many it filled. */
 int StatsBufferFill(t_StatsBuffer *out, int nout, const struct hts_transfer *rows, int nrows);
 
-/* The transfer a list row showed when it was painted, which is what its Skip cancels.
+/* What a list row showed when it was painted, which is what its Skip cancels.
    id 0 for an idle row. */
 typedef struct t_DrawnTransfer {
   int slot;
   unsigned int id;
+  bool scan;      // the row showed the HTML scan, not a transfer
 } t_DrawnTransfer;
 
-t_DrawnTransfer DrawnTransferOf(const t_StatsBuffer *it);
+/* Record what the n painted rows of list show. While scanning, row 0 shows the scan. */
+void PaintDrawnRows(t_DrawnTransfer *drawn, const t_StatsBuffer *list, int n, bool scanning);
 
 typedef hts_boolean (*WhttCancelTransferFn)(httrackp *opt, int slot, unsigned int id);
 
-/* Pass a drawn row to cancel, which is hts_cancel_transfer() outside --selftest.
-   true only when the engine queued the cancel. */
-bool CancelDrawnTransfer(httrackp *opt, const t_DrawnTransfer &row, WhttCancelTransferFn cancel);
+typedef enum {
+  WHTT_SKIP_NONE = 0,  /* an idle row, or no mirror */
+  WHTT_SKIP_SCAN,      /* the row showed the scan, so the caller cancels that */
+  WHTT_SKIP_QUEUED,    /* the engine queued the cancel */
+  WHTT_SKIP_REFUSED    /* the engine refused it, because the transfer ended or the queue is full */
+} WhttSkip;
+
+/* Skip on painted row `row` of n: passes its transfer to cancel, which is
+   hts_cancel_transfer() outside --selftest. */
+WhttSkip SkipDrawnRow(httrackp *opt, const t_DrawnTransfer *drawn, int n, int row,
+                      WhttCancelTransferFn cancel);
 
 /* Class */
 class CShellOptions {
