@@ -110,6 +110,7 @@ Cinprogress::Cinprogress()
   timer=0;
   m_tip[0]='\0';
   memset(element,0,sizeof(element));   // GetTip walks it, and OnInitDialog fills it later
+  memset(m_drawn,0,sizeof(m_drawn));   // id 0: nothing to skip until a row is painted
   m_rowTop=m_rowPitch=m_rowHeight=0;   // zero pitch means "not measured yet"
   m_groupTop=m_groupGap=m_bottomSlack=0;
   m_rowsShown=NStatsBuffer;
@@ -923,19 +924,15 @@ void Cinprogress::OnModifyOpt()
 
 
 // canceller un lien manuellement
-void Cinprogress::StatsBuffer_cancel(int id) {
-  int slot;
-  unsigned int xfer;
+void Cinprogress::StatsBuffer_cancel(int row) {
+  if (row < 0 || row >= NStatsBuffer)
+    return;
   WHTT_LOCK();
-  const bool shown = StatsBufferCancelTarget(StatsBuffer, NStatsBuffer, id, &slot, &xfer);
+  const t_DrawnTransfer drawn = m_drawn[row];
   WHTT_UNLOCK();
-  if (shown) {
-    WhttOptGuard guard;
-    httrackp *const opt = guard.live();
-    // HTS_FALSE: the transfer ended first, or the cancel queue is full.
-    if (opt != NULL && !hts_cancel_transfer(opt, slot, xfer))
-      ATLTRACE(__FUNCTION__ " : transfer %u in slot %d is over\r\n", xfer, slot);
-  }
+  WhttOptGuard guard;
+  if (!CancelDrawnTransfer(guard.live(), drawn, hts_cancel_transfer))
+    ATLTRACE(__FUNCTION__ " : transfer %u in slot %d not queued\r\n", drawn.id, drawn.slot);
 }
 void Cinprogress::StatsBuffer_info(int id) {
   WHTT_LOCK();

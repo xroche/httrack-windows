@@ -536,9 +536,20 @@ struct hts_transfer;
    Clears the rows it does not fill and returns how many it filled. */
 int StatsBufferFill(t_StatsBuffer *out, int nout, const struct hts_transfer *rows, int nrows);
 
-/* The slot and transfer id that Skip on list row `row` cancels. false for an idle row. */
-bool StatsBufferCancelTarget(const t_StatsBuffer *rows, int nrows, int row, int *slot,
-                             unsigned int *id);
+/* The transfer a list row showed when it was painted, which is what its Skip cancels.
+   id 0 for an idle row. */
+typedef struct t_DrawnTransfer {
+  int slot;
+  unsigned int id;
+} t_DrawnTransfer;
+
+t_DrawnTransfer DrawnTransferOf(const t_StatsBuffer *it);
+
+typedef hts_boolean (*WhttCancelTransferFn)(httrackp *opt, int slot, unsigned int id);
+
+/* Pass a drawn row to cancel, which is hts_cancel_transfer() outside --selftest.
+   true only when the engine queued the cancel. */
+bool CancelDrawnTransfer(httrackp *opt, const t_DrawnTransfer &row, WhttCancelTransferFn cancel);
 
 /* Class */
 class CShellOptions {

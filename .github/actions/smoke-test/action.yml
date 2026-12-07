@@ -340,8 +340,8 @@ runs:
         if ("$so" -notmatch 'live opt guard ok on 4 checks') {
           throw "selftest did not check the live option guard"
         }
-        # Skip names a transfer by its row, so a misordered row cancels another file.
-        if ("$so" -notmatch 'transfer rows ok on 35 checks') {
+        # Skip cancels the transfer its row showed, and the list reorders on every tick.
+        if ("$so" -notmatch 'transfer rows ok on 37 checks') {
           throw "selftest did not check the progress list rows and what Skip cancels"
         }
         # A quoted URL or rule aborts the mirror, so the launch names it first.

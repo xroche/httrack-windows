@@ -1191,17 +1191,6 @@ static int StatsBufferPass(hts_transfer_state state) {
   }
 }
 
-static void StatsBufferClear(t_StatsBuffer *it) {
-  it->etat[0] = '\0';
-  it->nom[0] = '\0';
-  it->fichier[0] = '\0';
-  it->url_sav[0] = '\0';
-  it->slot = -1;
-  it->id = 0;
-  it->size = 0;
-  it->sizetot = 0;
-}
-
 static void StatsBufferRow(t_StatsBuffer *it, const hts_transfer *t) {
   // Takes url_adr + '/' + url_fil, each HTS_URLMAXSIZE*2. The buff() macros abort
   // instead of truncating, so the sum has to fit.
@@ -1310,8 +1299,17 @@ static void StatsBufferRow(t_StatsBuffer *it, const hts_transfer *t) {
 // see Shell.h
 int StatsBufferFill(t_StatsBuffer *out, int nout, const hts_transfer *rows, int nrows) {
   int index = 0;
-  for (int i = 0; i < nout; i++)
-    StatsBufferClear(&out[i]);
+  for (int i = 0; i < nout; i++) {
+    t_StatsBuffer *const it = &out[i];
+    it->etat[0] = '\0';
+    it->nom[0] = '\0';
+    it->fichier[0] = '\0';
+    it->url_sav[0] = '\0';
+    it->slot = -1;
+    it->id = 0;
+    it->size = 0;
+    it->sizetot = 0;
+  }
   for (int k = 0; k < 2; k++) {        // 0: lien en cours 1: autres liens
     for (int pass = 0; pass < 3; pass++) {
       for (int r = 0; r < nrows && index < nout; r++) {
@@ -1325,13 +1323,18 @@ int StatsBufferFill(t_StatsBuffer *out, int nout, const hts_transfer *rows, int 
 }
 
 // see Shell.h
-bool StatsBufferCancelTarget(const t_StatsBuffer *rows, int nrows, int row, int *slot,
-                             unsigned int *id) {
-  if (row < 0 || row >= nrows || rows[row].etat[0] == '\0' || rows[row].id == 0)
-    return false;
-  *slot = rows[row].slot;
-  *id = rows[row].id;
-  return true;
+t_DrawnTransfer DrawnTransferOf(const t_StatsBuffer *it) {
+  t_DrawnTransfer drawn = { -1, 0 };
+  if (it->etat[0] != '\0') {
+    drawn.slot = it->slot;
+    drawn.id = it->id;
+  }
+  return drawn;
+}
+
+// see Shell.h
+bool CancelDrawnTransfer(httrackp *opt, const t_DrawnTransfer &row, WhttCancelTransferFn cancel) {
+  return opt != NULL && row.id != 0 && cancel(opt, row.slot, row.id) != HTS_FALSE;
 }
 
 // Le routine la plus utile sans doute: elle refresh les tableaux
@@ -1697,6 +1700,7 @@ int inprogress_refresh() {
               st = StatsBuffer[i].fichier;
               st.Replace("&", "&&");
               SetWindowTextUTF8(inprogress->element[4][i], st);
+              inprogress->m_drawn[i] = DrawnTransferOf(&StatsBuffer[i]);
               
               if ((strlen(StatsBuffer[i].etat)==0) != StatsBuffer[i].actived) {
                 StatsBuffer[i].actived=!StatsBuffer[i].actived;
@@ -1718,6 +1722,7 @@ int inprogress_refresh() {
           SetWindowTextCP(inprogress->element[0][0], LANG(LANG_F14 /*"scanning","parcours"*/));
           SetWindowTextUTF8(inprogress->element[1][0], StatsBuffer[0].nom);
           SetWindowTextCP(inprogress->element[4][0], "");
+          inprogress->m_drawn[0].id = 0;   // Skip cancels the scan on this row
           //inprogress->element[0][1]->SetWindowTextCP(this, );
         }
         
