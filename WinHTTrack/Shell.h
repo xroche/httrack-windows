@@ -537,7 +537,7 @@ struct hts_transfer;
 int StatsBufferFill(t_StatsBuffer *out, int nout, const struct hts_transfer *rows, int nrows);
 
 /* What a list row showed when it was painted, which is what its Skip cancels.
-   id 0 for an idle row. */
+   id 0 for an idle row or the scan row. */
 typedef struct t_DrawnTransfer {
   int slot;
   unsigned int id;

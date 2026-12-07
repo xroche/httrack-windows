@@ -1211,7 +1211,7 @@ static void StatsBufferRow(t_StatsBuffer *it, const hts_transfer *t) {
     strcpybuff(it->etat, LANG(LANG_F7 /*"search","recherche"*/));
     break;
   case HTS_TRANSFER_FTP: {
-    // the scheme the URL names, "ftp" when it names none
+    // the scheme the URL names, "ftp" when it names none or a longer one
     char proto[] = "ftp";
     const char *const ep = strchr(t->url_adr, ':');
     const char *const eps = strchr(t->url_adr, '/');
