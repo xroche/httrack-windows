@@ -306,6 +306,7 @@ class App:
         )
         combo.select("English")
         click(find(box, control_id=IDOK, class_name="Button"))
+        wait(lambda: box not in top_level_windows(self.pid), "the language dialog to close", 15)
 
     def pane(self, anchor, what, timeout=30):
         def up():
@@ -434,7 +435,12 @@ def crash_probe():
         winreg.SetValueEx(key, "DontShowUI", 0, winreg.REG_DWORD, 1)
     t0 = time.monotonic()
     rc = subprocess.run(
-        [sys.executable, "-c", "import ctypes; ctypes.string_at(1)"], timeout=60
+        [
+            sys.executable,
+            "-c",
+            "import ctypes; ctypes.windll.kernel32.RaiseFailFastException(0, 0, 0)",
+        ],
+        timeout=60,
     ).returncode
     try:
         seen = wait(
@@ -706,22 +712,29 @@ def scenario_stop_restart_ftp(env, app):
     )
 
 
-def scenario_slow_end(env, app):
+def scenario_slow_end(env, app, mid=True):
     """The engine stalls after its end callback, past lance()'s 60 s wait, by blocking
     on cookies.txt. A second mirror must still run to its end, and the first one's late
     end must not stop it."""
-    app.start("lc-slowend", env.base, [env.url("/a-s4/")])
-    wait(lambda: LOG.match(r"^/a-s4/$"), "the first mirror's index", 60)
-    jar = os.path.join(env.base, "lc-slowend", "cookies.txt")
+    tag = "s4" if mid else "s4c"
+    app.start(f"lc-slowend-{tag}", env.base, [env.url(f"/a-{tag}/")])
+    wait(lambda: LOG.match(f"^/a-{tag}/$"), "the first mirror's index", 60)
+    jar = os.path.join(env.base, f"lc-slowend-{tag}", "cookies.txt")
     open(jar, "w").close()
-    lock = held(jar, r"^/a-s4/c\d+\.html$")
+    lock = held(jar, f"^/a-{tag}/c\\d+\\.html$")
     try:
-        slow_end_held(env, app, jar, lock)
+        slow_end_held(env, app, jar, lock, tag, mid)
     finally:
         lock.release()
 
 
-def slow_end_held(env, app, jar, lock):
+def slow_end_control(env, app):
+    """As slow-end, but the hold outlasts the second mirror, so the first mirror's late
+    end cannot land in it. Tells a stop caused by that late end from any other cause."""
+    scenario_slow_end(env, app, mid=False)
+
+
+def slow_end_held(env, app, jar, lock, tag, mid):
     t_break = time.monotonic()
     print("  the engine is held in its teardown, after its end callback")
     first = app.end_panel(120)
@@ -731,17 +744,23 @@ def slow_end_held(env, app, jar, lock):
     verify("lance() gave up after its 60 s wait", within, [gave_up, 55, 80], [gave_up, 0, 50])
     app.restart()
     t_restart = time.monotonic()
-    app.start("lc-slowend2", env.base, [env.url("/cookie-s4/")])
-    wait(lambda: LOG.match(r"^/cookie-s4/c\d+\.html$"), "the second mirror's pages", 120)
+    pattern = f"^/cookie-{tag}/c\\d+\\.html$"
+    app.start(f"lc-slowend2-{tag}", env.base, [env.url(f"/cookie-{tag}/")])
+    wait(lambda: LOG.match(pattern), "the second mirror's pages", 120)
     print(f"  second mirror's first page {time.monotonic() - t_restart:.1f}s after Finish")
-    time.sleep(3)
-    lock.release()
-    print("  hold released: the first mirror's engine thread ends now, mid second mirror")
+    if mid:
+        time.sleep(3)
+        lock.release()
+        print("  hold released: the first mirror's engine thread ends now, mid second mirror")
     second = app.end_panel(180)
     t_second = time.monotonic()
-    pages = LOG.match(r"^/cookie-s4/c\d+\.html$")
+    if not mid:
+        lock.release()
+        print("  hold released after the second mirror ended")
+        time.sleep(5)
+    pages = LOG.match(pattern)
     print(f"  first panel: {first!r}")
-    LOG.dump(r"^/cookie-s4/")
+    LOG.dump(f"^/cookie-{tag}/")
     verify(
         "the second mirror fetched all 12 pages with the cookie",
         lambda rows, n: (
@@ -767,8 +786,8 @@ def slow_end_held(env, app, jar, lock):
     verify(
         "the first mirror's late end wrote its jar",
         has,
-        [jar_now, "lcas4"],
-        [jar_now, "lccookies4"],
+        [jar_now, f"lca{tag}"],
+        [jar_now, f"lccookie{tag}"],
     )
     if not app.responsive():
         raise Fail("the app is gone or hung after the second mirror")
@@ -816,7 +835,20 @@ def scenario_skip(env, app):
     others.discard(path)
     t_skip = time.monotonic()
     click(button)
-    time.sleep(8)
+
+    def gone():
+        return next((r for r in LOG.match("^" + re.escape(path) + "$") if r["t1"]), None)
+
+    try:
+        wait(gone, f"{path} to close", 8)
+        print("  the click closed it")
+    except Timeout:
+        # BM_CLICK can be dropped by a dialog that is not active, so tell the two apart.
+        print(f"  {path} still open 8s after BM_CLICK, sending the button's WM_COMMAND")
+        win32gui.PostMessage(
+            win32gui.GetParent(button), win32con.WM_COMMAND, win32gui.GetDlgCtrlID(button), button
+        )
+        time.sleep(8)
     after = time.monotonic()
     LOG.dump(r"^/slow-s6/p")
 
@@ -852,6 +884,7 @@ SCENARIOS = [
     ("stop-restart-http", scenario_stop_restart_http, 300),
     ("stop-restart-ftp", scenario_stop_restart_ftp, 300),
     ("slow-end", scenario_slow_end, 540),
+    ("slow-end-control", slow_end_control, 540),
     ("close", scenario_close, 180),
     ("skip", scenario_skip, 240),
 ]
