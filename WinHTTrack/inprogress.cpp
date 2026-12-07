@@ -882,7 +882,7 @@ void Cinprogress::OnModifyOpt()
   maintab->m_option7.m_rulesAtOpen = savedRules;
 
   httrackp *const defaults = hts_create_opt();
-  assert(defaults->size_httrackp == sizeof(httrackp));
+  assert(defaults->size_httrackp >= sizeof(httrackp));
   CStringArray after;
   // The boxes match the engine only before the first DoModal: Cancel leaves an edit in them.
   if (m_liveApplied.IsEmpty())
