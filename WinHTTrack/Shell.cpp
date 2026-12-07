@@ -192,7 +192,7 @@ static BOOL WhttOptEngineRunning = FALSE;
 static BOOL WhttOptMainStarted = FALSE;
 /* Its mirror crashed or outlived the wait, so a free must not wait again. */
 static BOOL WhttOptAbandoned = FALSE;
-/* The mirror whose engine claims global_opt, 0 before WhttOptClaim(). */
+/* The mirror whose engine claims global_opt, 0 when no mirror claims it. */
 static LONG WhttOptClaimGen = 0;
 /* Serializes the frees, which wait outside WhttOptLock. */
 static CRITICAL_SECTION WhttOptReleaseLock;
@@ -237,13 +237,6 @@ void WhttOptSetEngineRunning(BOOL running) {
 }
 
 // see Shell.h
-void WhttOptClaim(LONG gen) {
-  EnterCriticalSection(&WhttOptLock);
-  WhttOptClaimGen = gen;
-  LeaveCriticalSection(&WhttOptLock);
-}
-
-// see Shell.h
 void WhttOptEngineEnded(LONG gen) {
   EnterCriticalSection(&WhttOptLock);
   if (gen == WhttOptClaimGen)
@@ -261,14 +254,18 @@ void WhttOptSetMainStarted() {
 // see Shell.h
 void WhttOptAbandon(const httrackp *opt) {
   EnterCriticalSection(&WhttOptLock);
-  if (opt == global_opt)
+  if (opt == global_opt) {
     WhttOptAbandoned = TRUE;
+    /* its uninit callback will never run */
+    WhttOptEngineRunning = FALSE;
+    WhttOptClaimGen = 0;
+  }
   LeaveCriticalSection(&WhttOptLock);
 }
 
 /* Free global_opt once its mirror has stopped, then replace it when RECREATE is set. The
    wait runs outside WhttOptLock, because the engine's uninit callback takes it. */
-static BOOL WhttOptRelease(BOOL recreate, int waitMs) {
+static BOOL WhttOptRelease(BOOL recreate, int waitMs, LONG gen) {
   httrackp *opt;
   BOOL started, abandoned, stopped;
 
@@ -283,25 +280,25 @@ static BOOL WhttOptRelease(BOOL recreate, int waitMs) {
   WhttOptEngineRunning = FALSE;
   WhttOptMainStarted = FALSE;
   WhttOptAbandoned = FALSE;
-  WhttOptClaimGen = 0;
   if (opt != NULL && stopped) {
     hts_free_opt(opt);
     WhttOptFrees++;
   }
   global_opt = recreate ? hts_create_opt() : NULL;
+  WhttOptClaimGen = recreate ? gen : 0;
   LeaveCriticalSection(&WhttOptLock);
   LeaveCriticalSection(&WhttOptReleaseLock);
   return stopped;
 }
 
 // see Shell.h
-BOOL WhttOptRecreate(int waitMs) {
-  return WhttOptRelease(TRUE, waitMs);
+BOOL WhttOptRecreate(int waitMs, LONG gen) {
+  return WhttOptRelease(TRUE, waitMs, gen);
 }
 
 // see Shell.h
 BOOL WhttOptDestroy(int waitMs) {
-  return WhttOptRelease(FALSE, waitMs);
+  return WhttOptRelease(FALSE, waitMs, 0);
 }
 
 // see Shell.h
@@ -2099,8 +2096,7 @@ void __cdecl RunBackRobot(void* al_p) {
 		{
       /* The new window already takes clicks, so free, clear and create must be one step.
          This thread is the only writer, so the reads below need no guard. */
-      WhttOptRecreate();
-      WhttOptClaim(gen);
+      WhttOptRecreate(WHTT_OPT_STOP_WAIT_MS, gen);
       opt = global_opt;
       assert(opt->size_httrackp == sizeof(httrackp));
 
@@ -2115,7 +2111,7 @@ void __cdecl RunBackRobot(void* al_p) {
       result = -100;
     }
 #endif
-    /* No-op if a later mirror began. */
+    /* It changes nothing once a later mirror has begun. */
     WhttMirrorEnd(gen, result);
     /* A crash never marks the mirror ended, so the next free must not wait for it. */
     if (opt != NULL && result == -100)

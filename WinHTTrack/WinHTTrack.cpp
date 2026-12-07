@@ -2427,26 +2427,24 @@ BOOL CWinHTTrackApp::InitInstance()
       httrackp *const optB = hts_create_opt();
       const LONG genA = WhttMirrorBegin();
       LONG genB, finishes;
-      struct { BOOL ok; const char *what; } r[6];
+      struct { BOOL ok; const char *what; } r[7];
       int n = 0, nchecks = 0;
 
       WhttChainCallbacks(optA, genA);
-      WhttOptRecreate();
-      WhttOptClaim(genA);
+      WhttOptRecreate(WHTT_OPT_STOP_WAIT_MS, genA);
       WhttOptSetEngineRunning(TRUE);    /* A's init callback */
       genB = WhttMirrorBegin();
       WhttChainCallbacks(optB, genB);
       finishes = WhttMirrorFinishCount();
 
-      /* B's engine thread still waits to free A's option set, which A's uninit must release. */
+      /* B's engine thread still waits to free A's option set, so A's uninit must drop its claim. */
       optA->callbacks_fun->uninit.fun(optA->callbacks_fun->uninit.carg);
       r[n].ok = WhttOptGuard().live() == NULL;
       r[n++].what = "A's uninit kept its claim while B waited to free it";
       r[n].ok = WhttMirrorFinishCount() == finishes;
       r[n++].what = "A's uninit hung up or shut down during B";
 
-      WhttOptRecreate();
-      WhttOptClaim(genB);
+      WhttOptRecreate(WHTT_OPT_STOP_WAIT_MS, genB);
       WhttOptSetEngineRunning(TRUE);    /* B's init callback */
       optA->callbacks_fun->uninit.fun(optA->callbacks_fun->uninit.carg);
       r[n].ok = WhttOptGuard().live() != NULL && WhttMirrorFinishCount() == finishes;
@@ -2463,6 +2461,14 @@ BOOL CWinHTTrackApp::InitInstance()
       r[n].ok = WhttMirrorEnd(genB, 1) && termine && HTTRACK_result == 1;
       r[n++].what = "B's end did not write its termine and result";
 
+      /* A crash skips the uninit callback, so abandoning the option set drops its claim. */
+      WhttOptSetEngineRunning(TRUE);
+      WhttOptAbandon(optA);
+      r[n].ok = WhttOptGuard().live() != NULL;
+      WhttOptAbandon(global_opt);
+      r[n].ok = r[n].ok && WhttOptGuard().live() == NULL;
+      r[n++].what = "abandoning an option set did not drop its claim, or dropped another's";
+
       for(int k = 0 ; k < n ; k++) {
         if (!r[k].ok) {
           fprintf(stderr, "FATAL: stale mirror: %s\n", r[k].what);
@@ -2476,8 +2482,8 @@ BOOL CWinHTTrackApp::InitInstance()
       WhttOptDestroy();
       termine = 0;
       HTTRACK_result = 0;
-      if (nchecks != 6) {
-        fprintf(stderr, "FATAL: stale mirror ran %d checks, expected 6\n", nchecks);
+      if (nchecks != 7) {
+        fprintf(stderr, "FATAL: stale mirror ran %d checks, expected 7\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }

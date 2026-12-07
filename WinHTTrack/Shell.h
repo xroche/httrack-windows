@@ -239,9 +239,6 @@ private:
 /* Open the engine's claim, from its init callback. */
 void WhttOptSetEngineRunning(BOOL running);
 
-/* Record that mirror GEN's engine runs on global_opt, right after WhttOptRecreate(). */
-void WhttOptClaim(LONG gen);
-
 /* Close the claim, from mirror GEN's uninit callback. A no-op unless GEN holds it. */
 void WhttOptEngineEnded(LONG gen);
 
@@ -265,13 +262,14 @@ BOOL WhttMirrorEnd(LONG gen, int result);
 /* Mark global_opt as handed to hts_main2(), so a free waits for that mirror to stop. */
 void WhttOptSetMainStarted();
 
-/* OPT's mirror crashed, so the next free leaks it at once. A no-op once OPT is no longer
-   global_opt. */
+/* OPT's mirror crashed, so drop its claim, and the next free leaks it at once. A no-op
+   once OPT is no longer global_opt. */
 void WhttOptAbandon(const httrackp *opt);
 
-/* Free global_opt, create its replacement and drop the engine's claim. Returns FALSE when
-   the old mirror did not stop within WAITMS, so its option set was leaked. */
-BOOL WhttOptRecreate(int waitMs = WHTT_OPT_STOP_WAIT_MS);
+/* Free global_opt, create its replacement for mirror GEN and drop the engine's claim.
+   Returns FALSE when the old mirror did not stop within WAITMS, so its option set was
+   leaked. */
+BOOL WhttOptRecreate(int waitMs = WHTT_OPT_STOP_WAIT_MS, LONG gen = 0);
 
 /* Free global_opt for the last time, when the application goes away. Returns as
    WhttOptRecreate() does. */
