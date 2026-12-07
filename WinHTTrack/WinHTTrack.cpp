@@ -88,7 +88,6 @@ static char THIS_FILE[] = __FILE__;
 #include "InfoUrl.h"
 
 // No DoModal() outside the main thread!
-#include "wizard.h"
 #include "wizard2.h"
 #include "WizLinks.h"
 #include "XSHBrowseForFolder.h"
@@ -164,7 +163,6 @@ BEGIN_MESSAGE_MAP(CWinHTTrackApp, CWinApp)
 	ON_COMMAND(ID_FILE_MRU_FILE1, OnFileMruFile1)
 	//}}AFX_MSG_MAP
   ON_COMMAND(wm_ViewRestart,OnViewRestart)
-  ON_COMMAND(wm_WizRequest1,OnWizRequest1)
   ON_COMMAND(wm_WizRequest2,OnWizRequest2)
   ON_COMMAND(wm_WizRequest3,OnWizRequest3)
 	// Standard file based document commands
@@ -3050,15 +3048,6 @@ void CWinHTTrackApp::OnViewRestart() {
   WHTT_UNLOCK();
 
   this_CSplitterFrame->SetNewView(0,1,RUNTIME_CLASS(CDialogContainer));
-}
-
-void CWinHTTrackApp::OnWizRequest1() {
-  wizard diawiz;
-  diawiz.m_question=WIZ_question;
-  diawiz.DoModal();
-  // User-typed, so clip rather than abort on a long one.
-  WIZ_reponse[0] = '\0';
-  strlncatbuff(WIZ_reponse, (LPCTSTR) diawiz.m_reponse, sizeof(WIZ_reponse), sizeof(WIZ_reponse) - 1);
 }
 
 void CWinHTTrackApp::OnWizRequest2() {

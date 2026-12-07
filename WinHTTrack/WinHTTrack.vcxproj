@@ -191,7 +191,6 @@
     <ClCompile Include="WinHTTrack.cpp" />
     <ClCompile Include="WinHTTrackDoc.cpp" />
     <ClCompile Include="WinHTTrackView.cpp" />
-    <ClCompile Include="Wizard.cpp" />
     <ClCompile Include="Wizard2.cpp" />
     <ClCompile Include="WizLinks.cpp" />
     <ClCompile Include="WndLayout.cpp" />
@@ -295,7 +294,6 @@
     <ClInclude Include="WinHTTrackDoc.h" />
     <ClInclude Include="WinHTTrackView.h" />
     <ClInclude Include="winprofile-bind.h" />
-    <ClInclude Include="wizard.h" />
     <ClInclude Include="wizard2.h" />
     <ClInclude Include="WizLinks.h" />
     <ClInclude Include="WndLayout.h" />

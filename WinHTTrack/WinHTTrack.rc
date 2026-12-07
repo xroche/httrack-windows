@@ -203,17 +203,6 @@ BEGIN
                     "Button",BS_AUTORADIOBUTTON | BS_MULTILINE | WS_TABSTOP,12,174,233,20
 END
 
-IDD_wizard DIALOG  0, 0, 190, 98
-STYLE DS_SETFONT | WS_CAPTION | WS_SYSMENU
-CAPTION "Wizard query"
-FONT 8, "MS Shell Dlg"
-BEGIN
-    EDITTEXT        IDC_reponse,106,58,77,12,ES_AUTOHSCROLL
-    DEFPUSHBUTTON   "OK",IDOK,133,77,50,14
-    LTEXT           "Your answer:",IDC_STATIC_answer,15,62,87,8
-    LTEXT           "",IDC_question,7,7,176,47
-END
-
 IDD_inprogress DIALOG  0, 0, 361, 207
 STYLE DS_SETFONT | WS_CHILD
 FONT 8, "MS Shell Dlg"
@@ -887,16 +876,6 @@ BEGIN
         TOPMARGIN, 6
         BOTTOMMARGIN, 198
         HORZGUIDE, 140
-    END
-
-    IDD_wizard, DIALOG
-    BEGIN
-        LEFTMARGIN, 7
-        RIGHTMARGIN, 183
-        VERTGUIDE, 15
-        TOPMARGIN, 7
-        BOTTOMMARGIN, 91
-        HORZGUIDE, 70
     END
 
     IDD_inprogress, DIALOG
