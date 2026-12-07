@@ -69,7 +69,6 @@ Please visit our Website: http://www.httrack.com
 // message requests
 #define wm_ViewRestart (WM_USER + 100)
 // test 
-#define wm_WizRequest1 (WM_USER + 101)
 #define wm_WizRequest2 (WM_USER + 102)
 #define wm_WizRequest3 (WM_USER + 103)
 
@@ -98,12 +97,13 @@ typedef struct t_StatsBuffer {
   LLint size;
   LLint sizetot;
   int offset;
-  //
-  int back;
+  // what Skip passes to hts_cancel_transfer(); id 0 on an idle row
+  int slot;
+  unsigned int id;
   //
   int actived;    // pour disabled
   // Transfers dialog (CInfoUrl) detail snapshot, filled under WHTT_LOCK on T2
-  int status;
+  int status;        // hts_transfer_state
   LLint r_size;
   LLint r_totalsize;
   int statuscode;
@@ -196,7 +196,6 @@ int   __cdecl httrackengine_htmlpostprocess(t_hts_callbackarg *carg, httrackp *o
 int   __cdecl httrackengine_htmlcheck(t_hts_callbackarg *carg, httrackp *opt, char* html,int len,const char* url_address,const char* url_file);
 int   __cdecl httrackengine_chopt(t_hts_callbackarg *carg, httrackp *opt);
 int   __cdecl httrackengine_loop(t_hts_callbackarg *carg, httrackp *opt, lien_back* back,int back_max,int back_index,int lien_n,int lien_tot,int stat_time,hts_stat_struct* stats);
-const char* __cdecl httrackengine_query(t_hts_callbackarg *carg, httrackp *opt, const char* question);
 const char* __cdecl httrackengine_query2(t_hts_callbackarg *carg, httrackp *opt, const char* question);
 const char* __cdecl httrackengine_query3(t_hts_callbackarg *carg, httrackp *opt, const char* question);
 void  __cdecl httrackengine_pause(t_hts_callbackarg *carg, httrackp *opt, const char* lockfile);
@@ -357,6 +356,16 @@ void splitRulesInArray(CStringArray &rules, const CString &str);
 
 /* Split STR into whitespace-separated tokens, dropping the empty ones. */
 void splitTokensInArray(CSimpleArray<CString> &args, const CString &str);
+
+/* Would the engine's command line refuse a word of FIELD, split as lance() splits the URL
+   and scan-rule boxes? Sets *TOKEN to the first such word and returns TRUE. Asks
+   hts_check_option() about each word on its own and opens no file, so the word after
+   -O, -F or -N is checked as a word of its own, and a quoted one is refused. */
+BOOL launchTokenRefused(const CString &field, CString *token);
+
+/* Runs the launchTokenRefused() cases against the engine, returning the number of checks
+   or 0 with *ERR naming the disagreement. For --selftest. */
+int launchCheckCases(CString *err);
 
 /* Split STR on its line breaks, trimming each line and dropping the empty ones.
    SEPARATOR, when given, is added before every line, for the options carrying one flag
@@ -548,6 +557,37 @@ BOOL LaunchMirror();
 
 // Defined in Shell.cpp; the Transfers dialog snapshots it under WHTT_LOCK.
 extern t_StatsBuffer StatsBuffer[NStatsBuffer];
+
+struct hts_transfer;
+
+/* Fill the progress list from hts_get_transfers() rows, the slot the engine waits on first.
+   Clears the rows it does not fill and returns how many it filled. */
+int StatsBufferFill(t_StatsBuffer *out, int nout, const struct hts_transfer *rows, int nrows);
+
+/* What a list row showed when it was painted, which is what its Skip cancels.
+   id 0 for an idle row or the scan row. */
+typedef struct t_DrawnTransfer {
+  int slot;
+  unsigned int id;
+  bool scan;      // the row showed the HTML scan, not a transfer
+} t_DrawnTransfer;
+
+/* Record what the n painted rows of list show. While scanning, row 0 shows the scan. */
+void PaintDrawnRows(t_DrawnTransfer *drawn, const t_StatsBuffer *list, int n, bool scanning);
+
+typedef hts_boolean (*WhttCancelTransferFn)(httrackp *opt, int slot, unsigned int id);
+
+typedef enum {
+  WHTT_SKIP_NONE = 0,  /* an idle row, or no mirror */
+  WHTT_SKIP_SCAN,      /* the row showed the scan, so the caller cancels that */
+  WHTT_SKIP_QUEUED,    /* the engine queued the cancel */
+  WHTT_SKIP_REFUSED    /* the engine refused it, because the transfer ended or the queue is full */
+} WhttSkip;
+
+/* Skip on painted row `row` of n: passes its transfer to cancel, which is
+   hts_cancel_transfer() outside --selftest. */
+WhttSkip SkipDrawnRow(httrackp *opt, const t_DrawnTransfer *drawn, int n, int row,
+                      WhttCancelTransferFn cancel);
 
 /* Class */
 class CShellOptions {
