@@ -715,6 +715,13 @@ def scenario_slow_end(env, app):
     jar = os.path.join(env.base, "lc-slowend", "cookies.txt")
     open(jar, "w").close()
     lock = held(jar, r"^/a-s4/c\d+\.html$")
+    try:
+        slow_end_held(env, app, jar, lock)
+    finally:
+        lock.release()
+
+
+def slow_end_held(env, app, jar, lock):
     t_break = time.monotonic()
     print("  the engine is held in its teardown, after its end callback")
     first = app.end_panel(120)
