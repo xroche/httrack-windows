@@ -634,6 +634,14 @@ BOOL CWinHTTrackApp::InitInstance()
   hts_set_error_callback(httrackErrorCallback);
   hts_init();
 
+  /* A DLL whose option set is smaller than our headers' would be written past its end;
+     a larger one is a newer engine, which only appends fields. */
+  if (hts_sizeof_opt() < sizeof(httrackp)) {
+    AfxMessageBox("libhttrack.dll is older than this WinHTTrack. Please reinstall WinHTTrack.",
+                  MB_ICONSTOP);
+    ExitProcess(1);
+  }
+
   WhttMutex = CreateMutex(NULL,FALSE,NULL);
 
   /* Where the whole MFC profile lands; anything not portable keeps the HKCU key that older
