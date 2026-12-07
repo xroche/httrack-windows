@@ -463,9 +463,8 @@ BOOL waitForEngineResults(HANDLE ready, const volatile int *endCalled, DWORD tim
    as the mirror ends, because the verdict is gone by then. */
 extern char end_mirror_title[256];
 
-/* -N's format cap in the engine, exclusive. A hand copy of a bare 127 in its
-   htscoremain.c, which exports no macro for this one, so the two can drift apart. */
-#define BUILDSTRING_MAXSIZE 127
+/* -N's format cap in the engine, exclusive. */
+#define BUILDSTRING_MAXSIZE HTS_USERDEF_MAXSIZE
 
 /* TRUE if VALUE may be handed to the option each one names: short enough once converted,
    and not opening with a dash. Exposed for --selftest. */

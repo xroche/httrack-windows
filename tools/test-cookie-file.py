@@ -174,7 +174,10 @@ def engine_caps(bauth_c, bauth_h, core_c, buf_h):
         r"const size_t line_max\s*=\s*(\w+);", loading, "cookie_load_records()", bauth_h
     )
     caps["jar"] = one(
-        r"cookie\.max_len\s*=\s*(\w+);", core_c, "the engine's htscore.c", bauth_h
+        r"cookie(?:\.|->)max_len\s*=\s*(\w+);",
+        core_c,
+        "the engine's htscore.c",
+        bauth_h,
     )
     return caps
 
