@@ -89,7 +89,6 @@ extern "C" {
 #include "InfoUrl.h"
 //#include "option.h"
 //#include "filter.h"
-//#include "wizard.h"
 //
 #include "maintab.h"
 //
@@ -255,7 +254,6 @@ Ctrans* dialog2=NULL;
 //Coption dialog3;
 //Cfilter diafiltre;
 /*
-wizard diawiz;
 wizard2 diawiz2;
 WizLinks diawiz3;
 */
@@ -1787,16 +1785,6 @@ static void wiz_setquestion(const char* question) {
   WIZ_reponse[0] = '\0';
 }
 
-/* DoModal() from a non-main thread crashes, so never mind.. */
-const char* __cdecl httrackengine_query(t_hts_callbackarg *carg, httrackp *opt, const char* question) {
-  wiz_setquestion(question);
-  // AfxGetMainWnd()
-  CWnd* wnd = GetMainWindow();
-  if (wnd) {
-    wnd->SendMessage(WM_COMMAND,wm_WizRequest1,0);
-  }
-  return WIZ_reponse;
-}
 
 const char* __cdecl httrackengine_query2(t_hts_callbackarg *carg, httrackp *opt, const char* question) {
   wiz_setquestion(question);
@@ -1935,7 +1923,7 @@ void __cdecl RunBackRobot(void* al_p) {
       /* The new window already takes clicks, so free, clear and create must be one step.
          This thread is the only writer, so the reads below need no guard. */
       WhttOptRecreate();
-      assert(global_opt->size_httrackp == sizeof(httrackp));
+      assert(global_opt->size_httrackp >= sizeof(httrackp));
 
       CHAIN_FUNCTION(global_opt, init, httrackengine_init, NULL);
       CHAIN_FUNCTION(global_opt, uninit, httrackengine_uninit, NULL);
@@ -1945,7 +1933,6 @@ void __cdecl RunBackRobot(void* al_p) {
       CHAIN_FUNCTION(global_opt, preprocess, httrackengine_htmlpreprocess, NULL);
       CHAIN_FUNCTION(global_opt, postprocess, httrackengine_htmlpostprocess, NULL);
       CHAIN_FUNCTION(global_opt, check_html, httrackengine_htmlcheck, NULL);
-      CHAIN_FUNCTION(global_opt, query, httrackengine_query, NULL);
       CHAIN_FUNCTION(global_opt, query2, httrackengine_query2, NULL);
       CHAIN_FUNCTION(global_opt, query3, httrackengine_query3, NULL);
       CHAIN_FUNCTION(global_opt, loop, httrackengine_loop, NULL);
@@ -2106,7 +2093,7 @@ void firstLineOf(const char *msg, char *dest, size_t size) {
 const httrackp* WhttEngineDefaults() {
   static httrackp *const defaults = hts_create_opt();
 
-  assert(defaults->size_httrackp == sizeof(httrackp));
+  assert(defaults->size_httrackp >= sizeof(httrackp));
   return defaults;
 }
 

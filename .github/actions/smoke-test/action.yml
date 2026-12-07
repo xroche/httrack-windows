@@ -344,6 +344,9 @@ runs:
         if ("$so" -notmatch 'transfer rows ok on 42 checks') {
           throw "selftest did not check the progress list rows and what Skip cancels"
         }
+        if ("$so" -notmatch 'engine check ok on 4 checks') {
+          throw "selftest did not check the engine DLL size check"
+        }
         # A quoted URL or rule aborts the mirror, so the launch names it first.
         if ("$so" -notmatch 'launch check ok on 19 checks') {
           throw "selftest did not check the words a mirror launch refuses"
