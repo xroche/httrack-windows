@@ -420,8 +420,8 @@ BOOL Ctrans::OnWizardFinish( )
       if (token.GetLength() > 200)
         token = token.Left(200) + "...";
       msg.Format("The mirror was not started, because HTTrack cannot use this word from "
-                 "the %s box:\n\n%s\n\nIf the word is in double quotes, remove the "
-                 "quotes.", box, (LPCSTR) token);
+                 "the %s box:\n\n%s\n\nCorrect or remove this word, then try again. Do not "
+                 "put double quotes around an address or a rule.", box, (LPCSTR) token);
       AfxMessageBox(msg, MB_ICONSTOP);
       return 0;    // cancel
     }

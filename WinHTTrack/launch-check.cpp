@@ -32,7 +32,7 @@ Please visit our Website: http://www.httrack.com
 /* Author: Xavier Roche                                         */
 /* ------------------------------------------------------------ */
 
-/* LAUNCH_CHECK_TEST builds this off Windows against a libhttrack built from the engine. */
+/* LAUNCH_CHECK_TEST builds this off Windows for tools/launch-check-test.cpp. */
 #ifdef LAUNCH_CHECK_TEST
 #include "httrack-library.h"         /* first, so the engine's macros win over the stubs */
 #include "mfc-test-stubs.h"          /* CString and the arrays for a harness off Windows */

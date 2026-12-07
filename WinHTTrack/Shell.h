@@ -330,7 +330,8 @@ void splitTokensInArray(CSimpleArray<CString> &args, const CString &str);
 
 /* Would the engine's command line refuse a word of FIELD, split as lance() splits the URL
    and scan-rule boxes? Sets *TOKEN to the first such word and returns TRUE. Asks
-   hts_check_option(), which opens no file and does not check the word after -O, -F or -N. */
+   hts_check_option() about each word on its own and opens no file, so the word after
+   -O, -F or -N is checked as a word of its own, and a quoted one is refused. */
 BOOL launchTokenRefused(const CString &field, CString *token);
 
 /* Runs the launchTokenRefused() cases against the engine, returning the number of checks
