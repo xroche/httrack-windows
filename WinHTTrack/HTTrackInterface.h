@@ -32,6 +32,9 @@ Please visit our Website: http://www.httrack.com
 #include <sys/types.h>
 
 #include "httrack-library.h"
+#if !defined(HTTRACK_VERSION_NUMBER) || HTTRACK_VERSION_NUMBER < 35200
+#error "WinHTTrack needs engine 992591b1 or later (hts_set_live_option and friends)"
+#endif
 /**/
 //#include "htsglobal.h"
 //#include "htsbase.h"
