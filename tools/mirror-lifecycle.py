@@ -872,6 +872,12 @@ def scenario_skip(env, app):
         ]
         return f"also cut: {sorted(set(bad))}" if bad else None
 
+    for log in ("hts-log.txt", "hts-err.txt"):
+        try:
+            with open(os.path.join(env.base, "lc-skip", log), errors="replace") as f:
+                print(f"  --- {log} ---\n" + "".join(f.readlines()[-30:]))
+        except OSError as e:
+            print(f"  no {log}: {e}")
     other = sorted(others)[0] if others else path
     verify("the skipped row's connection closed early", closed_early, [path], [other])
     verify("the other transfers kept going", kept_going, [others], [others | {path}])
