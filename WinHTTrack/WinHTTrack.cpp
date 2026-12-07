@@ -2425,67 +2425,52 @@ BOOL CWinHTTrackApp::InitInstance()
     {
       httrackp *const optA = hts_create_opt();
       httrackp *const optB = hts_create_opt();
-      int nchecks = 0;
+      const LONG genA = WhttMirrorBegin();
+      LONG genB, finishes;
+      struct { BOOL ok; const char *what; } r[6];
+      int n = 0, nchecks = 0;
 
-      WhttChainCallbacks(optA, WhttMirrorBegin());
-      WhttChainCallbacks(optB, WhttMirrorBegin());
+      WhttChainCallbacks(optA, genA);
       WhttOptRecreate();
-      WhttOptSetEngineRunning(TRUE);    /* B's init callback */
-      HTTRACK_result = 0;
+      WhttOptClaim(genA);
+      WhttOptSetEngineRunning(TRUE);    /* A's init callback */
+      genB = WhttMirrorBegin();
+      WhttChainCallbacks(optB, genB);
+      finishes = WhttMirrorFinishCount();
 
-      optA->callbacks_fun->end.fun(optA->callbacks_fun->end.carg, optA);
-      if (termine) {
-        fprintf(stderr, "FATAL: a stale mirror's end callback ended the running one\n");
-        fflush(stderr);
-        ExitProcess(3);
-      } else
-        nchecks++;
-
+      /* B's engine thread still waits to free A's option set, which A's uninit must release. */
       optA->callbacks_fun->uninit.fun(optA->callbacks_fun->uninit.carg);
-      if (WhttOptGuard().live() == NULL) {
-        fprintf(stderr, "FATAL: a stale mirror's uninit callback dropped the running one's claim\n");
-        fflush(stderr);
-        ExitProcess(3);
-      } else
-        nchecks++;
+      r[n].ok = WhttOptGuard().live() == NULL;
+      r[n++].what = "A's uninit kept its claim while B waited to free it";
+      r[n].ok = WhttMirrorFinishCount() == finishes;
+      r[n++].what = "A's uninit hung up or shut down during B";
 
-      /* RunBackRobot's last write, read from its own callback's generation */
-      if (WhttMirrorEnd((LONG) (INT_PTR) optA->callbacks_fun->end.carg->userdef, -100)
-          || termine || HTTRACK_result != 0) {
-        fprintf(stderr, "FATAL: a stale mirror wrote termine=%d result=%d\n", termine,
-                HTTRACK_result);
-        fflush(stderr);
-        ExitProcess(3);
-      } else
-        nchecks++;
+      WhttOptRecreate();
+      WhttOptClaim(genB);
+      WhttOptSetEngineRunning(TRUE);    /* B's init callback */
+      optA->callbacks_fun->uninit.fun(optA->callbacks_fun->uninit.carg);
+      r[n].ok = WhttOptGuard().live() != NULL && WhttMirrorFinishCount() == finishes;
+      r[n++].what = "A's uninit ended B's claim";
 
-      /* the controls: the same calls for B do reach its state */
-      optB->callbacks_fun->end.fun(optB->callbacks_fun->end.carg, optB);
-      if (!termine) {
-        fprintf(stderr, "FATAL: the running mirror's end callback did not end it\n");
-        fflush(stderr);
-        ExitProcess(3);
-      } else
-        nchecks++;
+      HTTRACK_result = 0;
+      r[n].ok = !WhttMirrorEnd(genA, -100) && !termine && HTTRACK_result == 0;
+      r[n++].what = "A's end wrote B's termine or result";
 
+      /* The same calls for B must still reach B's state. */
       optB->callbacks_fun->uninit.fun(optB->callbacks_fun->uninit.carg);
-      if (WhttOptGuard().live() != NULL) {
-        fprintf(stderr, "FATAL: the running mirror's uninit callback kept its claim\n");
-        fflush(stderr);
-        ExitProcess(3);
-      } else
-        nchecks++;
+      r[n].ok = WhttOptGuard().live() == NULL && WhttMirrorFinishCount() == finishes + 1;
+      r[n++].what = "B's uninit did not end B";
+      r[n].ok = WhttMirrorEnd(genB, 1) && termine && HTTRACK_result == 1;
+      r[n++].what = "B's end did not write its termine and result";
 
-      termine = 0;
-      if (!WhttMirrorEnd((LONG) (INT_PTR) optB->callbacks_fun->end.carg->userdef, 1)
-          || !termine || HTTRACK_result != 1) {
-        fprintf(stderr, "FATAL: the running mirror's end wrote termine=%d result=%d\n", termine,
-                HTTRACK_result);
-        fflush(stderr);
-        ExitProcess(3);
-      } else
-        nchecks++;
-
+      for(int k = 0 ; k < n ; k++) {
+        if (!r[k].ok) {
+          fprintf(stderr, "FATAL: stale mirror: %s\n", r[k].what);
+          fflush(stderr);
+          ExitProcess(3);
+        } else
+          nchecks++;
+      }
       hts_free_opt(optA);
       hts_free_opt(optB);
       WhttOptDestroy();

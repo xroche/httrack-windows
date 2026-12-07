@@ -236,16 +236,23 @@ private:
   httrackp *m_opt;
 };
 
-/* Open or close the engine's claim, from its own init and uninit callbacks. */
+/* Open the engine's claim, from its init callback. */
 void WhttOptSetEngineRunning(BOOL running);
 
-/* Close the claim of mirror GEN, from the uninit callback. Returns FALSE, changing
-   nothing, once a later mirror has begun. */
-BOOL WhttOptEngineEnded(LONG gen);
+/* Record that mirror GEN's engine runs on global_opt, right after WhttOptRecreate(). */
+void WhttOptClaim(LONG gen);
 
-/* Begin a mirror: clear its end flags and return its generation, which outdates every
-   earlier mirror's thread. */
+/* Close the claim, from mirror GEN's uninit callback. A no-op unless GEN holds it. */
+void WhttOptEngineEnded(LONG gen);
+
+/* Begin a mirror: clear its end flags and return its generation. */
 LONG WhttMirrorBegin();
+
+/* Is GEN the newest mirror WhttMirrorBegin() started? */
+BOOL WhttMirrorIsCurrent(LONG gen);
+
+/* How many uninit callbacks ran their end-of-mirror actions. Exposed for --selftest. */
+LONG WhttMirrorFinishCount();
 
 /* Publish mirror GEN's result and end. Returns FALSE, changing nothing, once a later
    mirror has begun. Exposed for --selftest. */

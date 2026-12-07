@@ -146,8 +146,9 @@ char WIZ_reponse[WIZ_QUESTION_SIZE];
 
 httrackp *global_opt = NULL;
 
-/* The mirror lance() is waiting on. Only init_lance() moves it, under WhttMutex. */
+/* The newest mirror WhttMirrorBegin() started. */
 static volatile LONG WhttMirrorGen = 0;
+static volatile LONG WhttMirrorFinishes = 0;
 
 // see Shell.h
 LONG WhttMirrorBegin() {
@@ -158,6 +159,16 @@ LONG WhttMirrorBegin() {
   termine=termine_requested=shell_terminated=soft_term_requested=0;
   WHTT_UNLOCK();
   return gen;
+}
+
+// see Shell.h
+BOOL WhttMirrorIsCurrent(LONG gen) {
+  return gen == WhttMirrorGen;
+}
+
+// see Shell.h
+LONG WhttMirrorFinishCount() {
+  return WhttMirrorFinishes;
 }
 
 // see Shell.h
@@ -181,6 +192,8 @@ static BOOL WhttOptEngineRunning = FALSE;
 static BOOL WhttOptMainStarted = FALSE;
 /* Its mirror crashed or outlived the wait, so a free must not wait again. */
 static BOOL WhttOptAbandoned = FALSE;
+/* The mirror whose engine claims global_opt, 0 before WhttOptClaim(). */
+static LONG WhttOptClaimGen = 0;
 /* Serializes the frees, which wait outside WhttOptLock. */
 static CRITICAL_SECTION WhttOptReleaseLock;
 static LONG WhttOptFrees = 0;   /* under WhttOptLock */
@@ -224,15 +237,18 @@ void WhttOptSetEngineRunning(BOOL running) {
 }
 
 // see Shell.h
-BOOL WhttOptEngineEnded(LONG gen) {
-  BOOL current;
-
+void WhttOptClaim(LONG gen) {
   EnterCriticalSection(&WhttOptLock);
-  current = gen == WhttMirrorGen;
-  if (current)
+  WhttOptClaimGen = gen;
+  LeaveCriticalSection(&WhttOptLock);
+}
+
+// see Shell.h
+void WhttOptEngineEnded(LONG gen) {
+  EnterCriticalSection(&WhttOptLock);
+  if (gen == WhttOptClaimGen)
     WhttOptEngineRunning = FALSE;
   LeaveCriticalSection(&WhttOptLock);
-  return current;
 }
 
 // see Shell.h
@@ -267,6 +283,7 @@ static BOOL WhttOptRelease(BOOL recreate, int waitMs) {
   WhttOptEngineRunning = FALSE;
   WhttOptMainStarted = FALSE;
   WhttOptAbandoned = FALSE;
+  WhttOptClaimGen = 0;
   if (opt != NULL && stopped) {
     hts_free_opt(opt);
     WhttOptFrees++;
@@ -316,7 +333,7 @@ LONG WhttOptFreeCount() {
 
 void compute_options() ;
 static void StripControls(char * chaine);
-void lance(void);
+void lance(LONG gen);
 int check_continue(char* pathlog);
 int inprogress_refresh();
 //int inprogress_refresh_scan();
@@ -499,8 +516,7 @@ void check_temp(char* t,char* s) {
 
 void CShellApp::init_lance() {
   hts_init();
-  WhttMirrorBegin();
-  lance();             // Lancer miroir!
+  lance(WhttMirrorBegin());             // Lancer miroir!
   if (fp_debug) {
     fprintf(fp_debug,"Building top index\r\n");
     fflush(fp_debug);
@@ -1112,10 +1128,14 @@ void __cdecl httrackengine_init(t_hts_callbackarg *carg) {    // appelé lors de
 }
 void __cdecl httrackengine_uninit(t_hts_callbackarg *carg) {  // appelé en fin de miroir (peut être utile!!!)
   ATLTRACE(__FUNCTION__ " : uninit\r\n");
-  /* This runs before hts_main2() closes opt->log, which a live call still writes to.
-     A mirror lance() gave up on must not end, hang up or shut down the next one. */
-  if (!WhttOptEngineEnded(WhttCallbackMirror(carg)))
+  const LONG gen = WhttCallbackMirror(carg);
+
+  /* This runs before hts_main2() closes opt->log, which a live call still writes to. */
+  WhttOptEngineEnded(gen);
+  /* A mirror lance() gave up on must not hang up or shut down the next one. */
+  if (!WhttMirrorIsCurrent(gen))
     return;
+  InterlockedIncrement(&WhttMirrorFinishes);
   // Finished
   PlaySound("MirrorFinished", NULL, SND_ASYNC | SND_NOWAIT | SND_APPLICATION);
 
@@ -1232,12 +1252,10 @@ int __cdecl httrackengine_start(t_hts_callbackarg *carg, httrackp *opt) {   // a
 int  httrackengine_end(t_hts_callbackarg *carg, httrackp *opt) {     // appelé lors de la fin du miroir (plus de liens à charger)
   ATLTRACE(__FUNCTION__ " : end\r\n");
   WHTT_LOCK();
-  if (WhttCallbackMirror(carg) == WhttMirrorGen) {
-    termine=1;
-    if (_Cinprogress_inst) {
-      _Cinprogress_inst->EndDialog(IDOK);
-      _Cinprogress_inst=NULL;
-    }
+  termine=1;
+  if (_Cinprogress_inst) {
+    _Cinprogress_inst->EndDialog(IDOK);
+    _Cinprogress_inst=NULL;
   }
   WHTT_UNLOCK();
   return 1;
@@ -2036,7 +2054,7 @@ void WhttChainCallbacks(httrackp *opt, LONG gen) {
   CHAIN_FUNCTION(opt, init, httrackengine_init, NULL);
   CHAIN_FUNCTION(opt, uninit, httrackengine_uninit, mirror);
   CHAIN_FUNCTION(opt, start, httrackengine_start, NULL);
-  CHAIN_FUNCTION(opt, end, httrackengine_end, mirror);
+  CHAIN_FUNCTION(opt, end, httrackengine_end, NULL);
   CHAIN_FUNCTION(opt, chopt, httrackengine_chopt, NULL);
   CHAIN_FUNCTION(opt, preprocess, httrackengine_htmlpreprocess, NULL);
   CHAIN_FUNCTION(opt, postprocess, httrackengine_htmlpostprocess, NULL);
@@ -2082,6 +2100,7 @@ void __cdecl RunBackRobot(void* al_p) {
       /* The new window already takes clicks, so free, clear and create must be one step.
          This thread is the only writer, so the reads below need no guard. */
       WhttOptRecreate();
+      WhttOptClaim(gen);
       opt = global_opt;
       assert(opt->size_httrackp == sizeof(httrackp));
 
@@ -2096,7 +2115,7 @@ void __cdecl RunBackRobot(void* al_p) {
       result = -100;
     }
 #endif
-    /* A no-op once lance() gave up on this mirror and the user started another. */
+    /* No-op if a later mirror began. */
     WhttMirrorEnd(gen, result);
     /* A crash never marks the mirror ended, so the next free must not wait for it. */
     if (opt != NULL && result == -100)
@@ -2357,7 +2376,7 @@ void addGatedOptions(CSimpleArray<CString> &args, const CShellOptions &opt) {
 }
 
 // Lancement
-void lance(void) {
+void lance(LONG gen) {
   char **argv;
   int argvAlloc = 1024;
   int argc=1;
@@ -2647,7 +2666,7 @@ void lance(void) {
     linkFailedReset();   // no engine thread runs yet
     al.argc=argc;
     al.argv=argv;
-    al.generation=WhttMirrorGen;
+    al.generation=gen;
     /* One per mirror, so a thread that outlived its bounded wait cannot raise the next
        mirror's event. */
     al.resultsReady = CreateEvent(NULL, TRUE, FALSE, NULL);
