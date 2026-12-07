@@ -919,6 +919,137 @@ BOOL CWinHTTrackApp::InitInstance()
       }
       printf("live opt guard ok on %d checks\n", nchecks);
     }
+    /* The progress list drawn from engine transfer rows, and the transfer Skip cancels. */
+    {
+      static hts_transfer rows[NStatsBuffer + 6];
+      static t_StatsBuffer list[NStatsBuffer];
+      int nchecks = 0;
+      const auto check = [&nchecks](bool ok, const char *what) {
+        if (!ok) {
+          fprintf(stderr, "FATAL: transfer rows: %s\n", what);
+          fflush(stderr);
+          ExitProcess(3);
+        }
+        nchecks++;
+      };
+      const auto row = [](int r, int slot, hts_transfer_state state, int statuscode,
+                          const char *adr, const char *fil) {
+        memset(&rows[r], 0, sizeof(rows[r]));
+        rows[r].struct_size = sizeof(rows[r]);
+        rows[r].slot = slot;
+        rows[r].id = 10 * slot + 1;
+        rows[r].state = state;
+        rows[r].statuscode = statuscode;
+        rows[r].size_total = -1;
+        strcpybuff(rows[r].url_adr, adr);
+        strcpybuff(rows[r].url_fil, fil);
+      };
+      for (int r = 0; r < NStatsBuffer; r++)
+        row(r, r, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/many.html");
+      check(StatsBufferFill(list, NStatsBuffer, rows, NStatsBuffer) == NStatsBuffer,
+            "a full list fills every row");
+      /* engine order: the slot it waits on, then the others from the next slot on */
+      row(0, 3, HTS_TRANSFER_DONE, 200, "www.example.com", "/dir/a.html");
+      rows[0].current = HTS_TRUE;
+      rows[0].size_done = 500;
+      row(1, 4, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/b.html");
+      rows[1].size_done = 300;
+      rows[1].size_total = 1000;
+      row(2, 5, HTS_TRANSFER_OTHER, 0, "www.example.com", "/never.html");
+      row(3, 6, HTS_TRANSFER_DONE, 404, "www.example.com", "/gone.html");
+      row(4, 7, HTS_TRANSFER_CONNECTING, 0, "file://", "/c:/x.html");
+      row(5, 8, HTS_TRANSFER_REQUEST, 0, "www.example.com", "/r.html");
+      row(6, 9, HTS_TRANSFER_DNS, 0, "www.example.com", "/d.html");
+      row(7, 10, HTS_TRANSFER_TLS, 0, "www.example.com", "/t.html");
+      row(8, 0, HTS_TRANSFER_KEEPALIVE, 0, "www.example.com", "/");
+      row(9, 1, HTS_TRANSFER_FTP, 0, "abc://ftp.example.com", "/pub/f.zip");
+      strcpybuff(rows[9].info, "RETR");
+      row(10, 2, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/big.bin");
+      rows[10].size_done = 10000;
+      rows[10].size_total = 0;
+      check(StatsBufferFill(list, NStatsBuffer, rows, 11) == 10, "11 rows, one unnamed, fill 10");
+      static const int order[] = { 3, 4, 2, 7, 8, 9, 10, 0, 1, 6 };
+      for (int i = 0; i < 10; i++) {
+        check(list[i].slot == order[i] && list[i].id == (unsigned int) (10 * order[i] + 1),
+              "rows run current, receiving, opening or idle, finished");
+      }
+      for (int i = 10; i < NStatsBuffer; i++)
+        check(list[i].etat[0] == '\0' && list[i].nom[0] == '\0' && list[i].id == 0,
+              "rows after the last filled one are cleared");
+      check(strcmp(list[0].etat, LANG(LANG_F8)) == 0, "a 200 reads ready");
+      check(list[0].size == 500 && list[0].sizetot == 500, "a finished file of unknown size reads full");
+      check(strcmp(list[0].nom, "www.example.com/dir") == 0 && strcmp(list[0].fichier, "/a.html") == 0,
+            "the name splits at the last slash");
+      check(strcmp(list[1].etat, LANG(LANG_F4)) == 0, "a body read reads receiving");
+      check(list[1].size == 300 && list[1].sizetot == 1000, "a known size is shown as is");
+      check(list[2].size == 10000 % 8192 && list[2].sizetot == 8192, "a zero total size cycles");
+      check(list[2].status == HTS_TRANSFER_RECEIVE, "the detail box gets the state");
+      check(strcmp(list[3].etat, LANG(LANG_F6)) == 0, "connecting reads connect");
+      check(strncmp(list[3].nom, "localhost/", 10) == 0, "file:// reads as localhost");
+      check(strcmp(list[4].etat, LANG(LANG_F5)) == 0, "a request reads request");
+      check(strcmp(list[5].etat, LANG(LANG_F7)) == 0, "a DNS lookup reads search");
+      check(strcmp(list[6].etat, LANG(LANG_F6)) == 0, "a TLS handshake reads connect");
+      check(strcmp(list[7].etat, LANG(LANG_F8)) == 0, "keep-alive reads ready");
+      check(strcmp(list[8].etat, "abc: RETR") == 0, "FTP shows the URL's scheme and status text");
+      check(list[9].etat[0] != '\0' && strcmp(list[9].etat, LANG(LANG_F8)) != 0
+              && strcmp(list[9].etat, LANG(LANG_F9)) != 0, "a 404 reads as its status text");
+      /* Skip cancels what the row showed when painted, even after the list moved on */
+      static int cancelSlot;
+      static unsigned int cancelId;
+      static int cancelCalls;
+      static hts_boolean cancelAnswer;
+      const WhttCancelTransferFn fake = [](httrackp *, int slot, unsigned int id) -> hts_boolean {
+        cancelSlot = slot;
+        cancelId = id;
+        cancelCalls++;
+        return cancelAnswer;
+      };
+      static t_DrawnTransfer drawn[NStatsBuffer];
+      httrackp *const opt = hts_create_opt();
+      PaintDrawnRows(drawn, list, NStatsBuffer, false);
+      check(StatsBufferFill(list, NStatsBuffer, rows + 3, 8) == 8 && list[1].slot != 4,
+            "a refill moves another transfer into the row");
+      cancelAnswer = HTS_TRUE;
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 1, fake) == WHTT_SKIP_QUEUED
+              && cancelSlot == 4 && cancelId == 41, "Skip cancels the painted transfer");
+      cancelAnswer = HTS_FALSE;
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 2, fake) == WHTT_SKIP_REFUSED
+              && cancelSlot == 2 && cancelId == 21, "a refused cancel is reported");
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 10, fake) == WHTT_SKIP_NONE
+              && SkipDrawnRow(NULL, drawn, NStatsBuffer, 1, fake) == WHTT_SKIP_NONE
+              && SkipDrawnRow(opt, drawn, NStatsBuffer, NStatsBuffer, fake) == WHTT_SKIP_NONE
+              && cancelCalls == 2, "an idle row, no mirror or a row past the list cancels nothing");
+      PaintDrawnRows(drawn, list, NStatsBuffer, true);
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 0, fake) == WHTT_SKIP_SCAN && cancelCalls == 2,
+            "Skip on the scan row cancels the scan");
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 1, fake) == WHTT_SKIP_REFUSED
+              && cancelSlot == list[1].slot, "the rows under the scan row keep their transfers");
+      PaintDrawnRows(drawn, list, NStatsBuffer, false);
+      check(!drawn[0].scan && drawn[0].id == list[0].id, "row 0 shows its transfer once the scan ends");
+      hts_free_opt(opt);
+      /* a current slot in a state the GUI does not name gets no row */
+      row(0, 5, HTS_TRANSFER_OTHER, 0, "www.example.com", "/odd.html");
+      rows[0].current = HTS_TRUE;
+      row(1, 6, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/next.html");
+      check(StatsBufferFill(list, NStatsBuffer, rows, 2) == 1 && list[0].slot == 6,
+            "an unnamed current slot is skipped");
+      row(0, 1, HTS_TRANSFER_FTP, 0, "abcd://ftp.example.com", "/pub/f.zip");
+      strcpybuff(rows[0].info, "RETR");
+      check(StatsBufferFill(list, NStatsBuffer, rows, 1) == 1 && strcmp(list[0].etat, "ftp: RETR") == 0,
+            "a scheme of four letters or more reads ftp");
+      for (int r = 0; r < NStatsBuffer + 6; r++)
+        row(r, r, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/many.html");
+      check(StatsBufferFill(list, NStatsBuffer, rows, NStatsBuffer + 6) == NStatsBuffer,
+            "more transfers than rows fill the list and stop");
+      check(StatsBufferFill(list, NStatsBuffer, rows, 0) == 0 && list[0].etat[0] == '\0',
+            "no transfer clears the list");
+      if (nchecks != 42) {
+        fprintf(stderr, "FATAL: transfer rows ran %d checks, expected 42\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("transfer rows ok on %d checks\n", nchecks);
+    }
     /* Our sizes are each the caller's side: a bigger opt is an older DLL, a smaller one a newer. */
     {
       const size_t o = sizeof(httrackp), s = sizeof(hts_stat_struct), b = sizeof(lien_back),

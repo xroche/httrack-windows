@@ -110,6 +110,7 @@ Cinprogress::Cinprogress()
   timer=0;
   m_tip[0]='\0';
   memset(element,0,sizeof(element));   // GetTip walks it, and OnInitDialog fills it later
+  memset(m_drawn,0,sizeof(m_drawn));   // id 0: nothing to skip until a row is painted
   m_rowTop=m_rowPitch=m_rowHeight=0;   // zero pitch means "not measured yet"
   m_groupTop=m_groupGap=m_bottomSlack=0;
   m_rowsShown=NStatsBuffer;
@@ -294,20 +295,7 @@ void Cinprogress::OnClose()
 }
 
 void Cinprogress::Onsk0()  {
-  int parsing;
-  {
-    WhttOptGuard guard;
-    httrackp *const opt = guard.live();
-    parsing = (opt != NULL) ? hts_is_parsing(opt, -1) : 0;
-    if (parsing) {
-      if (hts_is_testing(opt))
-        hts_cancel_test(opt);     // cancel test
-      /*else*/
-      hts_cancel_parsing(opt);  // cancel parsing
-    }
-  }
-  if (!parsing)
-    StatsBuffer_cancel(0);
+  StatsBuffer_cancel(0);
 }
 void Cinprogress::Onsk1()  {
   StatsBuffer_cancel(1);
@@ -923,11 +911,25 @@ void Cinprogress::OnModifyOpt()
 
 
 // canceller un lien manuellement
-void Cinprogress::StatsBuffer_cancel(int id) {
+void Cinprogress::StatsBuffer_cancel(int row) {
+  t_DrawnTransfer drawn[NStatsBuffer];
+  WHTT_LOCK();
+  memcpy(drawn, m_drawn, sizeof(drawn));
+  WHTT_UNLOCK();
   WhttOptGuard guard;
   httrackp *const opt = guard.live();
-  if (opt != NULL)
-    hts_cancel_file_push(opt, StatsBuffer[id].url_sav);
+  switch (SkipDrawnRow(opt, drawn, NStatsBuffer, row, hts_cancel_transfer)) {
+  case WHTT_SKIP_SCAN:
+    if (hts_is_testing(opt))
+      hts_cancel_test(opt);
+    hts_cancel_parsing(opt);
+    break;
+  case WHTT_SKIP_REFUSED:
+    ATLTRACE(__FUNCTION__ " : transfer %u in slot %d not queued\r\n", drawn[row].id, drawn[row].slot);
+    break;
+  default:
+    break;
+  }
 }
 void Cinprogress::StatsBuffer_info(int id) {
   WHTT_LOCK();

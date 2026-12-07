@@ -74,11 +74,12 @@ public:
 	Cinprogress();           // protected constructor used by dynamic creation
 	DECLARE_DYNCREATE(Cinprogress)
 public:
-  void StatsBuffer_cancel(int id);
+  void StatsBuffer_cancel(int row);
   void StatsBuffer_info(int id);
   void StopTimer();
   CStringArray m_liveApplied;        // the live options as the engine last took them
 
+  t_DrawnTransfer m_drawn[NStatsBuffer];  // what each row showed when painted, under WhttMutex
   CWnd* element[5][NStatsBuffer];    // ici 10=NStatsBuffer -- les éléments (status nom slide bouton)
   CWndLayout m_layout;               // anchors the row grid to the panel width
 	//Cinprogress(CWnd* pParent = NULL);   // standard constructor

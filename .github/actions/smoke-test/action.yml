@@ -340,6 +340,10 @@ runs:
         if ("$so" -notmatch 'live opt guard ok on 4 checks') {
           throw "selftest did not check the live option guard"
         }
+        # Skip cancels the transfer its row showed, and the list reorders on every tick.
+        if ("$so" -notmatch 'transfer rows ok on 42 checks') {
+          throw "selftest did not check the progress list rows and what Skip cancels"
+        }
         if ("$so" -notmatch 'engine check ok on 4 checks') {
           throw "selftest did not check the engine DLL size check"
         }

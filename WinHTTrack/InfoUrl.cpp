@@ -139,31 +139,31 @@ const char* ToStatuscode(int statuscode) {
   }
 }
 
-const char* ToStatus(int i) {
-  switch(i) {
-  case 0:
+const char* ToStatus(hts_transfer_state state) {
+  switch(state) {
+  case HTS_TRANSFER_DONE:
     return "ready";
     break;
-  case 1:
+  case HTS_TRANSFER_RECEIVE:
     return "receiving";
     break;
-  case 101:
+  case HTS_TRANSFER_DNS:
     return "searching dns";
     break;
-  case 100:
+  case HTS_TRANSFER_CONNECTING:
     return "waiting for connection";
     break;
-  case 99:
+  case HTS_TRANSFER_TLS:
+    return "TLS handshake";
+    break;
+  case HTS_TRANSFER_REQUEST:
     return "receiving header";
     break;
-  case 98:
-    return "receiving chunk header";
-    break;
-  case 1000:
+  case HTS_TRANSFER_FTP:
     return "ftp session";
     break;
-  case -1:
-    return "empty";
+  case HTS_TRANSFER_KEEPALIVE:
+    return "waiting (keep-alive)";
     break;
   default:
     return "unknown";
@@ -225,7 +225,7 @@ void CInfoUrl::OnTimer(UINT_PTR nIDEvent)
         sprintf(total,"unknown");
         info100[0]='\0';
       }
-      sprintf(info,"File: %s\r\nTotal length: %s\r\nBytes downloaded: " LLintP " %s\r\nCurrent state: %s",it->url_sav,total,it->r_size,info100,ToStatus(it->status));
+      sprintf(info,"File: %s\r\nTotal length: %s\r\nBytes downloaded: " LLintP " %s\r\nCurrent state: %s",it->url_sav,total,it->r_size,info100,ToStatus((hts_transfer_state) it->status));
     }
     //
     if (strcmp(old_info,info)) {
@@ -238,7 +238,7 @@ void CInfoUrl::OnTimer(UINT_PTR nIDEvent)
           sprintf(moreinfo+strlen(moreinfo),"MoveToLocation: %s\r\n",it->location);
         sprintf(moreinfo+strlen(moreinfo),"ContentType: %s\r\n",it->contenttype);
         sprintf(moreinfo+strlen(moreinfo),"StatusCode: %d (%s)\r\n",it->statuscode,ToStatuscode(it->statuscode));
-        sprintf(moreinfo+strlen(moreinfo),"InternalStatus: %d (%s)\r\n",it->status,ToStatus(it->status));
+        sprintf(moreinfo+strlen(moreinfo),"InternalStatus: %d (%s)\r\n",it->status,ToStatus((hts_transfer_state) it->status));
         if (it->msg[0])
           sprintf(moreinfo+strlen(moreinfo),"StatusMessage: %s\r\n",it->msg);
         sprintf(moreinfo+strlen(moreinfo),"HTTP/1.1: %s\r\n",ToBool(it->http11));

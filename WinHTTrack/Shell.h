@@ -97,12 +97,13 @@ typedef struct t_StatsBuffer {
   LLint size;
   LLint sizetot;
   int offset;
-  //
-  int back;
+  // what Skip passes to hts_cancel_transfer(); id 0 on an idle row
+  int slot;
+  unsigned int id;
   //
   int actived;    // pour disabled
   // Transfers dialog (CInfoUrl) detail snapshot, filled under WHTT_LOCK on T2
-  int status;
+  int status;        // hts_transfer_state
   LLint r_size;
   LLint r_totalsize;
   int statuscode;
@@ -526,6 +527,37 @@ BOOL LaunchMirror();
 
 // Defined in Shell.cpp; the Transfers dialog snapshots it under WHTT_LOCK.
 extern t_StatsBuffer StatsBuffer[NStatsBuffer];
+
+struct hts_transfer;
+
+/* Fill the progress list from hts_get_transfers() rows, the slot the engine waits on first.
+   Clears the rows it does not fill and returns how many it filled. */
+int StatsBufferFill(t_StatsBuffer *out, int nout, const struct hts_transfer *rows, int nrows);
+
+/* What a list row showed when it was painted, which is what its Skip cancels.
+   id 0 for an idle row or the scan row. */
+typedef struct t_DrawnTransfer {
+  int slot;
+  unsigned int id;
+  bool scan;      // the row showed the HTML scan, not a transfer
+} t_DrawnTransfer;
+
+/* Record what the n painted rows of list show. While scanning, row 0 shows the scan. */
+void PaintDrawnRows(t_DrawnTransfer *drawn, const t_StatsBuffer *list, int n, bool scanning);
+
+typedef hts_boolean (*WhttCancelTransferFn)(httrackp *opt, int slot, unsigned int id);
+
+typedef enum {
+  WHTT_SKIP_NONE = 0,  /* an idle row, or no mirror */
+  WHTT_SKIP_SCAN,      /* the row showed the scan, so the caller cancels that */
+  WHTT_SKIP_QUEUED,    /* the engine queued the cancel */
+  WHTT_SKIP_REFUSED    /* the engine refused it, because the transfer ended or the queue is full */
+} WhttSkip;
+
+/* Skip on painted row `row` of n: passes its transfer to cancel, which is
+   hts_cancel_transfer() outside --selftest. */
+WhttSkip SkipDrawnRow(httrackp *opt, const t_DrawnTransfer *drawn, int n, int row,
+                      WhttCancelTransferFn cancel);
 
 /* Class */
 class CShellOptions {
