@@ -89,7 +89,6 @@ extern "C" {
 #include "InfoUrl.h"
 //#include "option.h"
 //#include "filter.h"
-//#include "wizard.h"
 //
 #include "maintab.h"
 //
@@ -255,7 +254,6 @@ Ctrans* dialog2=NULL;
 //Coption dialog3;
 //Cfilter diafiltre;
 /*
-wizard diawiz;
 wizard2 diawiz2;
 WizLinks diawiz3;
 */

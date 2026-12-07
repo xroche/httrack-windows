@@ -88,7 +88,6 @@ static char THIS_FILE[] = __FILE__;
 #include "InfoUrl.h"
 
 // No DoModal() outside the main thread!
-#include "wizard.h"
 #include "wizard2.h"
 #include "WizLinks.h"
 #include "XSHBrowseForFolder.h"
