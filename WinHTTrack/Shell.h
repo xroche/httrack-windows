@@ -239,6 +239,18 @@ private:
 /* Open or close the engine's claim, from its own init and uninit callbacks. */
 void WhttOptSetEngineRunning(BOOL running);
 
+/* Close the claim of mirror GEN, from the uninit callback. Returns FALSE, changing
+   nothing, once a later mirror has begun. */
+BOOL WhttOptEngineEnded(LONG gen);
+
+/* Begin a mirror: clear its end flags and return its generation, which outdates every
+   earlier mirror's thread. */
+LONG WhttMirrorBegin();
+
+/* Publish mirror GEN's result and end. Returns FALSE, changing nothing, once a later
+   mirror has begun. Exposed for --selftest. */
+BOOL WhttMirrorEnd(LONG gen, int result);
+
 /* How long a free waits for the mirror on global_opt to stop. Past it the option set is
    leaked rather than freed under an engine thread. */
 #define WHTT_OPT_STOP_WAIT_MS 30000
@@ -261,8 +273,9 @@ BOOL WhttOptDestroy(int waitMs = WHTT_OPT_STOP_WAIT_MS);
 /* How many option sets the two calls above have freed. Exposed for --selftest. */
 LONG WhttOptFreeCount();
 
-/* Hook every engine callback the GUI uses on OPT. Exposed for --selftest. */
-void WhttChainCallbacks(httrackp *opt);
+/* Hook every engine callback the GUI uses on OPT, for the mirror WhttMirrorBegin() gave GEN.
+   Exposed for --selftest. */
+void WhttChainCallbacks(httrackp *opt, LONG gen);
 
 /* The engine's linkfailed hook: it records one link whose transfer failed. */
 void __cdecl httrackengine_linkfailed(t_hts_callbackarg *carg, httrackp *opt,
@@ -538,6 +551,8 @@ typedef struct Robot_params {
   /* The engine thread raises this once hts_main2() has returned, and never closes it.
      lance() creates it, and closes it only once the wait has seen it. */
   HANDLE resultsReady;
+  /* From WhttMirrorBegin(), so a thread lance() gave up on cannot end a later mirror. */
+  LONG generation;
 } Robot_params;
 
 // Lancement du miroir

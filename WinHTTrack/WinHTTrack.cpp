@@ -102,6 +102,7 @@ extern int termine;
 extern int termine_requested;
 extern int soft_term_requested;
 extern int shell_terminated;
+extern int HTTRACK_result;
 extern CInfoUrl* _Cinprogress_inst;
 extern int LibRasUse;
 
@@ -2420,6 +2421,83 @@ BOOL CWinHTTrackApp::InitInstance()
       }
       printf("option set free ok on %d checks\n", nchecks);
     }
+    /* Mirror A outlived lance()'s wait and B began, so A's late end must leave B alone. */
+    {
+      httrackp *const optA = hts_create_opt();
+      httrackp *const optB = hts_create_opt();
+      int nchecks = 0;
+
+      WhttChainCallbacks(optA, WhttMirrorBegin());
+      WhttChainCallbacks(optB, WhttMirrorBegin());
+      WhttOptRecreate();
+      WhttOptSetEngineRunning(TRUE);    /* B's init callback */
+      HTTRACK_result = 0;
+
+      optA->callbacks_fun->end.fun(optA->callbacks_fun->end.carg, optA);
+      if (termine) {
+        fprintf(stderr, "FATAL: a stale mirror's end callback ended the running one\n");
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      optA->callbacks_fun->uninit.fun(optA->callbacks_fun->uninit.carg);
+      if (WhttOptGuard().live() == NULL) {
+        fprintf(stderr, "FATAL: a stale mirror's uninit callback dropped the running one's claim\n");
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      /* RunBackRobot's last write, read from its own callback's generation */
+      if (WhttMirrorEnd((LONG) (INT_PTR) optA->callbacks_fun->end.carg->userdef, -100)
+          || termine || HTTRACK_result != 0) {
+        fprintf(stderr, "FATAL: a stale mirror wrote termine=%d result=%d\n", termine,
+                HTTRACK_result);
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      /* the controls: the same calls for B do reach its state */
+      optB->callbacks_fun->end.fun(optB->callbacks_fun->end.carg, optB);
+      if (!termine) {
+        fprintf(stderr, "FATAL: the running mirror's end callback did not end it\n");
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      optB->callbacks_fun->uninit.fun(optB->callbacks_fun->uninit.carg);
+      if (WhttOptGuard().live() != NULL) {
+        fprintf(stderr, "FATAL: the running mirror's uninit callback kept its claim\n");
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      termine = 0;
+      if (!WhttMirrorEnd((LONG) (INT_PTR) optB->callbacks_fun->end.carg->userdef, 1)
+          || !termine || HTTRACK_result != 1) {
+        fprintf(stderr, "FATAL: the running mirror's end wrote termine=%d result=%d\n", termine,
+                HTTRACK_result);
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      hts_free_opt(optA);
+      hts_free_opt(optB);
+      WhttOptDestroy();
+      termine = 0;
+      HTTRACK_result = 0;
+      if (nchecks != 6) {
+        fprintf(stderr, "FATAL: stale mirror ran %d checks, expected 6\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("stale mirror ok on %d checks\n", nchecks);
+    }
     /* The engine fires linkfailed only on a real network failure, so call the hook. */
     {
       httrackp *const opt = hts_create_opt();
@@ -2427,7 +2505,7 @@ BOOL CWinHTTrackApp::InitInstance()
       char msg[1024];
       int nchecks = 0;
 
-      WhttChainCallbacks(opt);
+      WhttChainCallbacks(opt, 0);
       if (opt->callbacks_fun->linkfailed.fun != httrackengine_linkfailed) {
         fprintf(stderr, "FATAL: the linkfailed hook is not installed\n");
         fflush(stderr);
