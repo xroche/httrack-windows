@@ -103,6 +103,7 @@ extern int termine_requested;
 extern int soft_term_requested;
 extern int shell_terminated;
 extern int HTTRACK_result;
+extern InpInfo SInfo;
 extern CInfoUrl* _Cinprogress_inst;
 extern int LibRasUse;
 
@@ -2427,14 +2428,18 @@ BOOL CWinHTTrackApp::InitInstance()
       httrackp *const optB = hts_create_opt();
       const LONG genA = WhttMirrorBegin();
       LONG genB, finishes;
-      struct { BOOL ok; const char *what; } r[7];
+      struct { BOOL ok; const char *what; } r[14];
       int n = 0, nchecks = 0;
+      char msg[1024];
 
       WhttChainCallbacks(optA, genA);
       WhttOptRecreate(WHTT_OPT_STOP_WAIT_MS, genA);
       WhttOptSetEngineRunning(TRUE);    /* A's init callback */
+      HTTRACK_result = -100;
       genB = WhttMirrorBegin();
       WhttChainCallbacks(optB, genB);
+      r[n].ok = HTTRACK_result == 0;
+      r[n++].what = "B began on the previous mirror's result";
       finishes = WhttMirrorFinishCount();
 
       /* B's engine thread still waits to free A's option set, so A's uninit must drop its claim. */
@@ -2454,7 +2459,38 @@ BOOL CWinHTTrackApp::InitInstance()
       r[n].ok = !WhttMirrorEnd(genA, -100) && !termine && HTTRACK_result == 0;
       r[n++].what = "A's end wrote B's termine or result";
 
+      /* A's engine callbacks must not stop B or write into B's window. */
+      optA->callbacks_fun->end.fun(optA->callbacks_fun->end.carg, optA);
+      r[n].ok = !termine;
+      r[n++].what = "A's end callback ended B";
+      SInfo.stat_timestart = -1;
+      r[n].ok = optA->callbacks_fun->loop.fun(optA->callbacks_fun->loop.carg, optA,
+                                              NULL, 0, 0, 0, 0, 0, NULL) == 0
+        && SInfo.stat_timestart == -1;
+      r[n++].what = "A's loop callback went on, or wrote B's progress";
+      linkFailedReset();
+      optA->callbacks_fun->linkfailed.fun(optA->callbacks_fun->linkfailed.carg, optA,
+                                          "example.com", "/a.html", -2, "Connect Error");
+      msg[0] = '\0';
+      linkFailedAppend(msg, sizeof(msg));
+      r[n].ok = msg[0] == '\0';
+      r[n++].what = "A's linkfailed callback listed a link on B's end panel";
+
       /* The same calls for B must still reach B's state. */
+      r[n].ok = optB->callbacks_fun->loop.fun(optB->callbacks_fun->loop.carg, optB,
+                                              NULL, 0, 0, 0, 0, 0, NULL) == 1
+        && SInfo.stat_timestart != -1;
+      r[n++].what = "B's loop callback did not reach B's progress";
+      optB->callbacks_fun->linkfailed.fun(optB->callbacks_fun->linkfailed.carg, optB,
+                                          "example.com", "/a.html", -2, "Connect Error");
+      linkFailedAppend(msg, sizeof(msg));
+      r[n].ok = msg[0] != '\0';
+      r[n++].what = "B's linkfailed callback did not reach B's end panel";
+      linkFailedReset();
+      optB->callbacks_fun->end.fun(optB->callbacks_fun->end.carg, optB);
+      r[n].ok = termine != 0;
+      r[n++].what = "B's end callback did not end B";
+      termine = 0;
       optB->callbacks_fun->uninit.fun(optB->callbacks_fun->uninit.carg);
       r[n].ok = WhttOptGuard().live() == NULL && WhttMirrorFinishCount() == finishes + 1;
       r[n++].what = "B's uninit did not end B";
@@ -2482,8 +2518,8 @@ BOOL CWinHTTrackApp::InitInstance()
       WhttOptDestroy();
       termine = 0;
       HTTRACK_result = 0;
-      if (nchecks != 7) {
-        fprintf(stderr, "FATAL: stale mirror ran %d checks, expected 7\n", nchecks);
+      if (nchecks != 14) {
+        fprintf(stderr, "FATAL: stale mirror ran %d checks, expected 14\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }

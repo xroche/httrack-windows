@@ -157,6 +157,8 @@ LONG WhttMirrorBegin() {
   WHTT_LOCK();
   gen = InterlockedIncrement(&WhttMirrorGen);
   termine=termine_requested=shell_terminated=soft_term_requested=0;
+  /* A mirror given up on never writes one, so the end panel must not show the last. */
+  HTTRACK_result = 0;
   WHTT_UNLOCK();
   return gen;
 }
@@ -1100,6 +1102,11 @@ int __cdecl httrackengine_check_mime(t_hts_callbackarg *carg, httrackp *opt, con
 static LONG WhttCallbackMirror(t_hts_callbackarg *carg) {
   return (LONG) (INT_PTR) CALLBACKARG_USERDEF(carg);
 }
+/* Did a mirror lance() gave up on fire this? A NULL CARG is the GUI's own call. Hold
+   WHTT_LOCK across the check and the write, so WhttMirrorBegin() cannot slip between. */
+static BOOL WhttCallbackIsStale(t_hts_callbackarg *carg) {
+  return carg != NULL && !WhttMirrorIsCurrent(WhttCallbackMirror(carg));
+}
 EXECUTION_STATE (WINAPI * SetThreadExecutionState_)(IN EXECUTION_STATE) = NULL;
 void __cdecl httrackengine_init(t_hts_callbackarg *carg) {    // appelé lors de l'init de HTTRACK, avant le début d'un miroir
   ATLTRACE(__FUNCTION__ " : init\r\n");
@@ -1249,6 +1256,10 @@ int __cdecl httrackengine_start(t_hts_callbackarg *carg, httrackp *opt) {   // a
 int  httrackengine_end(t_hts_callbackarg *carg, httrackp *opt) {     // appelé lors de la fin du miroir (plus de liens à charger)
   ATLTRACE(__FUNCTION__ " : end\r\n");
   WHTT_LOCK();
+  if (WhttCallbackIsStale(carg)) {
+    WHTT_UNLOCK();
+    return 1;
+  }
   termine=1;
   if (_Cinprogress_inst) {
     _Cinprogress_inst->EndDialog(IDOK);
@@ -1268,6 +1279,10 @@ void __cdecl httrackengine_linkfailed(t_hts_callbackarg *carg, httrackp *opt,
                                       const char *adr, const char *fil,
                                       int statuscode, const char *msg) {
   WHTT_LOCK();
+  if (WhttCallbackIsStale(carg)) {
+    WHTT_UNLOCK();
+    return;
+  }
   if (linkFailedCount < INT_MAX)
     linkFailedCount++;
   if (linkFailedCount <= LINKFAILED_SHOWN) {
@@ -1369,6 +1384,12 @@ int __cdecl httrackengine_loop(t_hts_callbackarg *carg, httrackp *opt,
 
   /* Mutex */
   WHTT_LOCK();
+
+  /* The window belongs to a later mirror, so stop this one and draw nothing. */
+  if (WhttCallbackIsStale(carg)) {
+    WHTT_UNLOCK();
+    return 0;
+  }
 
   /* Forces the system to be in the working state by resetting the system idle timer. */
   if (SetThreadExecutionState_ != NULL)
@@ -2051,7 +2072,7 @@ void WhttChainCallbacks(httrackp *opt, LONG gen) {
   CHAIN_FUNCTION(opt, init, httrackengine_init, NULL);
   CHAIN_FUNCTION(opt, uninit, httrackengine_uninit, mirror);
   CHAIN_FUNCTION(opt, start, httrackengine_start, NULL);
-  CHAIN_FUNCTION(opt, end, httrackengine_end, NULL);
+  CHAIN_FUNCTION(opt, end, httrackengine_end, mirror);
   CHAIN_FUNCTION(opt, chopt, httrackengine_chopt, NULL);
   CHAIN_FUNCTION(opt, preprocess, httrackengine_htmlpreprocess, NULL);
   CHAIN_FUNCTION(opt, postprocess, httrackengine_htmlpostprocess, NULL);
@@ -2059,13 +2080,13 @@ void WhttChainCallbacks(httrackp *opt, LONG gen) {
   CHAIN_FUNCTION(opt, query, httrackengine_query, NULL);
   CHAIN_FUNCTION(opt, query2, httrackengine_query2, NULL);
   CHAIN_FUNCTION(opt, query3, httrackengine_query3, NULL);
-  CHAIN_FUNCTION(opt, loop, httrackengine_loop, NULL);
+  CHAIN_FUNCTION(opt, loop, httrackengine_loop, mirror);
   CHAIN_FUNCTION(opt, check_link, httrackengine_check, NULL);
   CHAIN_FUNCTION(opt, check_mime, httrackengine_check_mime, NULL);
   CHAIN_FUNCTION(opt, pause, httrackengine_pause, NULL);
   CHAIN_FUNCTION(opt, filesave, httrackengine_filesave, NULL);
   CHAIN_FUNCTION(opt, filesave2, httrackengine_filesave2, NULL);
-  CHAIN_FUNCTION(opt, linkfailed, httrackengine_linkfailed, NULL);
+  CHAIN_FUNCTION(opt, linkfailed, httrackengine_linkfailed, mirror);
 }
 
 void __cdecl RunBackRobot(void* al_p) {

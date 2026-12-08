@@ -242,7 +242,7 @@ void WhttOptSetEngineRunning(BOOL running);
 /* Close the claim, from mirror GEN's uninit callback. A no-op unless GEN holds it. */
 void WhttOptEngineEnded(LONG gen);
 
-/* Begin a mirror: clear its end flags and return its generation. */
+/* Begin a mirror: clear its end flags and result, and return its generation. */
 LONG WhttMirrorBegin();
 
 /* Is GEN the newest mirror WhttMirrorBegin() started? */
