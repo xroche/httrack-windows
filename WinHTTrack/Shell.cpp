@@ -2718,7 +2718,7 @@ void lance(LONG gen) {
     //
 #if SHELL_MULTITHREAD
     Robot_params al;
-    linkFailedReset();   // a given-up mirror's thread may still run, but its linkfailed is gated
+    linkFailedReset();   // a given-up mirror's linkfailed is gated
     al.argc=argc;
     al.argv=argv;
     al.generation=gen;
@@ -2795,7 +2795,8 @@ void lance(LONG gen) {
     const WhttEndPanel panel = WhttEndPanelFor(result, global_opt != NULL
                                                ? hts_mirror_completed(global_opt) : HTS_DEFAULT);
     if (panel == WHTT_END_NO_RESULT) {
-      strcpybuff(end_mirror_msg, "The engine did not report its result in time. See log file(s) to check what was saved.");
+      // English only, because the catalogs live in the engine tree.
+      strcpybuff(end_mirror_msg, "WinHTTrack did not get the mirror's result in time. See the log file(s) to check what was saved.");
     } else if (panel == WHTT_END_ERROR) {      // erreur?
       strcpybuff(end_mirror_msg,LANG(LANG_F19 /*"A problem occured during the mirror\n  \"","Un problème est survenu pendant le miroir\n  \""*/));
       strcatbuff(end_mirror_msg,"\"");

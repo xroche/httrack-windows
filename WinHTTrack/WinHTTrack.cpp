@@ -2749,13 +2749,15 @@ BOOL CWinHTTrackApp::InitInstance()
     {
       httrackp *const optA = hts_create_opt();
       httrackp *const optB = hts_create_opt();
+      httrackp *const optC = hts_create_opt();
       const LONG genA = WhttMirrorBegin();
-      LONG genB, finishes;
+      LONG genB, genC, finishes;
       struct { BOOL ok; const char *what; } r[32];
       int n = 0, nchecks = 0;
       char msg[1024];
       InpInfo before;
       hts_stat_struct stats;
+      hts_mirror_stats published;
       HANDLE uninitB;
       BOOL abandoned;
       /* Records one check, and fails loudly rather than write past r. */
@@ -2800,15 +2802,39 @@ BOOL CWinHTTrackApp::InitInstance()
       check(optA->callbacks_fun->end.fun(optA->callbacks_fun->end.carg, optA) == 1
             && !termine,
             "A's end callback ended B, or did not return 1");
-      /* A refresh is pending, so an ungated tick would copy A's numbers into B's window. */
+      /* A has published numbers and a refresh is pending, so an ungated tick would copy
+         A's numbers into B's window. */
+      memset(&published, 0, sizeof(published));
+      published.struct_size = sizeof(published);
+      published.stat.stat_files = 101;
+      published.stat.stat_updated_files = 102;
+      published.stat.stat_errors = 103;
+      published.stat.stat_warnings = 104;
+      published.stat.stat_infos = 105;
+      published.stat.nbk = 106;
+      published.stat.stat_nsocket = 107;
+      published.stat.rate = 108;
+      published.stat.nb = 109;
+      published.stat.HTS_TOTAL_RECV = 110;
+      optA->stats_copy = &published;
+      stats = published.stat;
+      SInfo.stat_written = 201;
+      SInfo.stat_updated = 202;
+      SInfo.stat_errors = 203;
+      SInfo.stat_warnings = 204;
+      SInfo.stat_infos = 205;
       SInfo.stat_timestart = -1;
       SInfo.ask_refresh = 1;
-      memset(&stats, 0, sizeof(stats));
       before = SInfo;
+      check(optA->callbacks_fun->loop.fun(optA->callbacks_fun->loop.carg, optA,
+                                          NULL, 0, 0, 0, 0, 0, &stats) == 0
+            && memcmp(&before, &SInfo, sizeof(SInfo)) == 0,
+            "A's first loop callback went on, or reset B's start time");
       check(optA->callbacks_fun->loop.fun(optA->callbacks_fun->loop.carg, optA,
                                           NULL, 1, -1, 7, 9, 11, &stats) == 0
             && memcmp(&before, &SInfo, sizeof(SInfo)) == 0,
             "A's loop callback went on, or wrote B's progress");
+      optA->stats_copy = NULL;    /* or hts_free_opt() would free the stack copy */
       SInfo.ask_refresh = 0;
       linkFailedReset();
       optA->callbacks_fun->linkfailed.fun(optA->callbacks_fun->linkfailed.carg, optA,
@@ -2833,22 +2859,30 @@ BOOL CWinHTTrackApp::InitInstance()
       check(termine != 0,
             "B's end callback did not end B");
       termine = 0;
-      /* While another thread holds WHTT_LOCK, B's uninit must not decide anything. */
+      /* C begins while B's uninit waits on WHTT_LOCK, so B must read its mirror under it. */
       WHTT_LOCK();
       uninitB = ::CreateThread(NULL, 0, selftestUninit, optB, 0, NULL);
       if (uninitB != NULL)
         WaitForSingleObject(uninitB, SELFTEST_PROMPT_MS);
       check(uninitB != NULL && WhttMirrorFinishCount() == finishes,
             "B's uninit checked its mirror without WHTT_LOCK");
+      genC = WhttMirrorBegin();
       WHTT_UNLOCK();
       if (uninitB != NULL) {
         WaitForSingleObject(uninitB, INFINITE);
         CloseHandle(uninitB);
       }
+      check(WhttOptGuard().live() == NULL && WhttMirrorFinishCount() == finishes,
+            "B's uninit read its mirror before WHTT_LOCK, so it ended C");
+
+      WhttChainCallbacks(optC, genC);
+      WhttOptRecreate(WHTT_OPT_STOP_WAIT_MS, genC);
+      WhttOptSetEngineRunning(TRUE);    /* C's init callback */
+      optC->callbacks_fun->uninit.fun(optC->callbacks_fun->uninit.carg);
       check(WhttOptGuard().live() == NULL && WhttMirrorFinishCount() == finishes + 1,
-            "B's uninit did not end B");
-      check(WhttMirrorEnd(genB, 1) && termine && HTTRACK_result == 1,
-            "B's end did not write its termine and result");
+            "C's uninit did not end C");
+      check(WhttMirrorEnd(genC, 1) && termine && HTTRACK_result == 1,
+            "C's end did not write its termine and result");
 
       /* A crash skips the uninit callback, so abandoning the option set drops its claim. */
       WhttOptSetEngineRunning(TRUE);
@@ -2865,9 +2899,10 @@ BOOL CWinHTTrackApp::InitInstance()
             && WhttEndPanelFor(0, HTS_DEFAULT) == WHTT_END_FINISHED
             && WhttEndPanelFor(0, HTS_FALSE) == WHTT_END_STOPPED
             && WhttEndPanelFor(1, HTS_TRUE) == WHTT_END_ERROR
+            && WhttEndPanelFor(1, HTS_FALSE) == WHTT_END_ERROR
             && WhttEndPanelFor(-100, HTS_TRUE) == WHTT_END_ERROR
             && WhttEndPanelFor(HTTRACK_NO_THREAD, HTS_TRUE) == WHTT_END_ERROR,
-            "the end panel for a finished, stopped or failed mirror changed");
+            "a finished, stopped or failed mirror got the wrong end panel");
 
       for(int k = 0 ; k < n ; k++) {
         if (!r[k].ok) {
@@ -2879,11 +2914,12 @@ BOOL CWinHTTrackApp::InitInstance()
       }
       hts_free_opt(optA);
       hts_free_opt(optB);
+      hts_free_opt(optC);
       WhttOptDestroy();
       termine = 0;
       HTTRACK_result = 0;
-      if (nchecks != 17) {
-        fprintf(stderr, "FATAL: stale mirror ran %d checks, expected 17\n", nchecks);
+      if (nchecks != 19) {
+        fprintf(stderr, "FATAL: stale mirror ran %d checks, expected 19\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }
