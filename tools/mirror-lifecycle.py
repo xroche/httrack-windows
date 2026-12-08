@@ -56,6 +56,7 @@ ROWS = 14
 
 FINISHED = "Mirroring operation complete."
 STOPPED = "Mirroring operation stopped before the end."
+NO_RESULT = "The engine did not report its result in time."
 FAILED_HEADER = "Links that failed on the network:"
 
 user32 = ctypes.windll.user32
@@ -743,6 +744,7 @@ def slow_end_held(env, app, jar, lock, tag, mid):
     print(f"  end panel {gave_up:.1f}s after the hold began")
     # lance() waits 60 s for the results: a panel any sooner means the hold did not hold.
     verify("lance() gave up after its 60 s wait", within, [gave_up, 55, 80], [gave_up, 0, 50])
+    verify("the given-up panel says no result came", has, [first, NO_RESULT], [FINISHED, NO_RESULT])
     app.restart()
     t_restart = time.monotonic()
     pattern = f"^/cookie-{tag}/c\\d+\\.html$"
