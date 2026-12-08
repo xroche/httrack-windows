@@ -110,6 +110,7 @@ Cinprogress::Cinprogress()
   timer=0;
   m_tip[0]='\0';
   memset(element,0,sizeof(element));   // GetTip walks it, and OnInitDialog fills it later
+  memset(m_drawn,0,sizeof(m_drawn));   // id 0: nothing to skip until a row is painted
   m_rowTop=m_rowPitch=m_rowHeight=0;   // zero pitch means "not measured yet"
   m_groupTop=m_groupGap=m_bottomSlack=0;
   m_rowsShown=NStatsBuffer;
@@ -294,20 +295,7 @@ void Cinprogress::OnClose()
 }
 
 void Cinprogress::Onsk0()  {
-  int parsing;
-  {
-    WhttOptGuard guard;
-    httrackp *const opt = guard.live();
-    parsing = (opt != NULL) ? hts_is_parsing(opt, -1) : 0;
-    if (parsing) {
-      if (hts_is_testing(opt))
-        hts_cancel_test(opt);     // cancel test
-      /*else*/
-      hts_cancel_parsing(opt);  // cancel parsing
-    }
-  }
-  if (!parsing)
-    StatsBuffer_cancel(0);
+  StatsBuffer_cancel(0);
 }
 void Cinprogress::Onsk1()  {
   StatsBuffer_cancel(1);
@@ -424,6 +412,7 @@ BOOL Cinprogress::OnInitDialog()
   m_inphide=TRUE;
   UpdateData(false);      // force to call DoDataExchange
   inprogress=this;
+  m_liveApplied.RemoveAll();    // a new mirror, so the first options dialog sets it
 
   memset(&SInfo, 0, sizeof(SInfo));
 
@@ -747,9 +736,119 @@ void Cinprogress::OnPause()
   //}
 }
 
-void SetMidCrawlNoFlags(httrackp *opt, const COptionTab2 &page) {
-  opt->delete_old = page.m_nopurge ? 0 : 1;
-  opt->errpage = page.m_errpage ? 0 : 1;
+LiveOptionBoxes::LiveOptionBoxes()
+  : testall(FALSE), parseall(FALSE), link(FALSE), nopurge(FALSE), noerrpage(FALSE),
+    external(FALSE), remtimeout(FALSE), remslow(FALSE) {
+}
+
+/* The box as typed, or DEF when it is empty. A negative DEF gives 0, because the
+   command line takes no -1 and the engine reads 0 as no limit too. */
+static CString boxOr(const CString &box, LLint def) {
+  CString s = box;
+
+  s.Trim();
+  if (s.IsEmpty())
+    s.Format(LLintP, def < 0 ? (LLint) 0 : def);
+  return s;
+}
+
+void LiveOptionArgs(const LiveOptionBoxes &b, const httrackp *defaults,
+                    CStringArray &args) {
+  CString s;
+
+  args.RemoveAll();
+  args.Add(b.testall ? "-t" : "-t0");
+  args.Add(b.parseall ? "-%P" : "-%P0");
+  args.Add(b.link ? "-n" : "-n0");
+  args.Add(b.nopurge ? "-X0" : "-X");
+  args.Add(b.noerrpage ? "-o0" : "-o");
+  args.Add(b.external ? "-x" : "-x0");
+  s.Format("-H%d", (b.remtimeout ? 1 : 0) + (b.remslow ? 2 : 0));
+  args.Add(s);
+  args.Add("-c" + boxOr(b.sockets, defaults->maxsoc));
+  args.Add("-m" + boxOr(b.othermax, defaults->maxfile_nonhtml) + ","
+           + boxOr(b.maxhtml, defaults->maxfile_html));
+  args.Add("-M" + boxOr(b.sizemax, defaults->maxsite));
+  args.Add("-G" + boxOr(b.pausebytes, defaults->fragment));
+  args.Add("-T" + boxOr(b.timeout, defaults->timeout));
+  args.Add("-J" + boxOr(b.rateout, defaults->rateout));
+  args.Add("-E" + boxOr(b.maxtime, defaults->maxtime));
+  args.Add("-A" + boxOr(b.maxrate, defaults->maxrate));
+  s = b.maxconn;
+  s.Trim();
+  if (s.IsEmpty())
+    s.Format("%g", (double) defaults->maxconn);
+  args.Add("-%c" + s);
+  args.Add("-R" + boxOr(b.retry, defaults->retry));
+  args.Add("-F" + (b.useragent.IsEmpty() ? CString(StringBuff(defaults->user_agent))
+                                         : b.useragent));
+}
+
+CString SetLiveOptions(httrackp *live, CStringArray &applied, const CStringArray &after) {
+  CString refused, lowered, report;
+
+  if (applied.GetSize() < after.GetSize())
+    applied.SetSize(after.GetSize());
+  for(INT_PTR i = 0 ; i < after.GetSize() ; i++) {
+    if (after[i] == applied[i])
+      continue;
+    char *arg = strdupt_utf8(after[i]);   // freet() nulls it, so not const
+    const hts_live_result got =
+      arg != NULL ? hts_set_live_option(live, arg) : HTS_LIVE_BAD_VALUE;
+    freet(arg);
+    switch (got) {
+    case HTS_LIVE_OK:
+    case HTS_LIVE_NOT_LIVE:     // the mirror ended meanwhile
+      applied[i] = after[i];
+      break;
+    case HTS_LIVE_CLAMPED:
+      applied[i] = after[i];
+      lowered += "\r\n    " + after[i];
+      break;
+    default:
+      refused += "\r\n    " + after[i];
+      break;
+    }
+  }
+  if (!refused.IsEmpty())
+    report = "These options were refused and did not change:" + refused;
+  if (!lowered.IsEmpty()) {
+    CString caps;
+    caps.Format("\r\nThe mirror now uses at most %d connections, %d bytes/s and "
+                "%g new connections per second.",
+                live->maxsoc, live->maxrate, (double) live->maxconn);
+    if (!report.IsEmpty())
+      report += "\r\n\r\n";
+    report += "These options were lowered to the safety limits:" + lowered + caps;
+  }
+  return report;
+}
+
+LiveOptionBoxes liveOptionBoxesOf(const CMainTab &tab) {
+  LiveOptionBoxes b;
+
+  b.testall = tab.m_option1.m_testall;
+  b.parseall = tab.m_option1.m_parseall;
+  b.link = tab.m_option1.m_link;
+  b.nopurge = tab.m_option2.m_nopurge;
+  b.noerrpage = tab.m_option2.m_errpage;
+  b.external = tab.m_option2.m_external;
+  b.remtimeout = tab.m_option4.m_remt;
+  b.remslow = tab.m_option4.m_rems;
+  b.sockets = tab.m_option4.m_connexion;
+  b.timeout = tab.m_option4.m_timeout;
+  b.rateout = tab.m_option4.m_rate;
+  b.retry = tab.m_option4.m_retry;
+  b.othermax = tab.m_option5.m_othermax;
+  b.maxhtml = tab.m_option5.m_maxhtml;
+  b.sizemax = tab.m_option5.m_sizemax;
+  b.pausebytes = tab.m_option5.m_pausebytes;
+  b.maxtime = tab.m_option5.m_maxtime;
+  b.maxrate = tab.m_option5.m_maxrate;
+  b.maxconn = tab.m_option5.m_maxconn;
+  // the value the start of a mirror would pass, so a refused one means the default
+  b.useragent = optionValue(tab.m_option6.m_user, isUserAgentArgument);
+  return b;
 }
 
 // modif options
@@ -770,155 +869,22 @@ void Cinprogress::OnModifyOpt()
 
   maintab->m_option7.m_rulesAtOpen = savedRules;
 
+  httrackp *const defaults = hts_create_opt();
+  assert(defaults->size_httrackp >= sizeof(httrackp));
+  CStringArray after;
+  // The boxes match the engine only before the first DoModal: Cancel leaves an edit in them.
+  if (m_liveApplied.IsEmpty())
+    LiveOptionArgs(liveOptionBoxesOf(*maintab), defaults, m_liveApplied);
+
   if (maintab->DoModal() == IDOK) {
-    int n;
-    LLint ln;
-    float nf;
+    CString report;
 
-    httrackp *const opt = hts_create_opt();
-    assert(opt->size_httrackp == sizeof(httrackp));
-
-    opt->log = opt->errlog = NULL;
-
-    // dévalider champs (non modifiés)
-    opt->maxsite = -1;
-    opt->maxfile_nonhtml = -1;
-    opt->maxfile_html = -1;
-    opt->maxsoc = -1;
-    opt->nearlink = -1;
-    opt->timeout = -1;
-    opt->rateout = -1;
-    opt->maxtime = -1;
-		//opt->mms_maxtime = -1;
-    opt->maxrate = -1;
-    StringClear(opt->user_agent);
-    opt->retry = -1;
-    opt->hostcontrol = -1;
-    opt->errpage = -1;
-    opt->travel = -1;
-    opt->external = -1;
-    opt->delete_old=-1;
-    opt->parseall=-1;
-
-    opt->travel=0;         // NOTE: NE SERA PRIS EN COMPTE QUE LE BIT 8
-    if(maintab->m_option1.m_testall)
-      opt->travel|=256;     
-
-    if(maintab->m_option1.m_parseall)
-      opt->parseall=1;     
-    else
-      opt->parseall=0;     
-
-    // near link,err page
-    if (maintab->m_option1.m_link)
-      opt->nearlink=1;
-    else
-      opt->nearlink=0;
-
-    SetMidCrawlNoFlags(opt, maintab->m_option2);
-
-    if (maintab->m_option2.m_external)
-      opt->external=1;
-    else
-      opt->external=0;
-
-
-    // host control
-    {
-      int a=0;
-      if (maintab->m_option4.m_remt)
-        a+=1;
-      if (maintab->m_option4.m_rems)
-        a+=2;
-      opt->hostcontrol=a;
-    }
-
-    // sockets
-    if (strcmp(maintab->m_option4.m_connexion,"")!=0) {
-      if (sscanf(maintab->m_option4.m_connexion,"%d",&n) == 1)
-        opt->maxsoc = n;
-    } 
-
-    // maxfile_nonhtml
-    if (strcmp(maintab->m_option5.m_othermax,"")!=0) {
-      if (sscanf(maintab->m_option5.m_othermax,LLintP,&ln) == 1)
-        opt->maxfile_nonhtml = ln;
-    } else
-      opt->maxfile_nonhtml = -1;
-
-    // maxfile_html
-    if (strcmp(maintab->m_option5.m_maxhtml,"")!=0) {
-      if (sscanf(maintab->m_option5.m_maxhtml,LLintP,&ln) == 1)
-        opt->maxfile_html = ln;
-    } else
-      opt->maxfile_html = -1;
-
-    // maxsite
-    if (strcmp(maintab->m_option5.m_sizemax,"")!=0) {
-      if (sscanf(maintab->m_option5.m_sizemax,LLintP,&ln) == 1)
-        opt->maxsite = ln;
-    } else
-      opt->maxsite = -1;
-
-    // fragment
-    if (strcmp(maintab->m_option5.m_pausebytes,"")!=0) {
-      if (sscanf(maintab->m_option5.m_pausebytes,LLintP,&ln) == 1)
-        opt->fragment = ln;
-    } else
-      opt->fragment = -1;
-
-    // timeout
-    if (strcmp(maintab->m_option4.m_timeout,"")!=0) {
-      if (sscanf(maintab->m_option4.m_timeout,"%d",&n) == 1)
-        opt->timeout = n;
-    } else
-      opt->timeout = -1;
-
-    // rateout
-    if (strcmp(maintab->m_option4.m_rate,"")!=0) {
-      if (sscanf(maintab->m_option4.m_rate,"%d",&n) == 1)
-        opt->rateout = n;
-    } else
-      opt->rateout = -1;
-
-    // maxtime
-    if (strcmp(maintab->m_option5.m_maxtime,"")!=0) {
-      if (sscanf(maintab->m_option5.m_maxtime,"%d",&n) == 1)
-        opt->maxtime = n;
-    } else
-      opt->maxtime = -1;
-
-    // maxrate
-    if (strcmp(maintab->m_option5.m_maxrate,"")!=0) {
-      if (sscanf(maintab->m_option5.m_maxrate,"%d",&n) == 1)
-        opt->maxrate = n;
-    } else
-      opt->maxrate = -1;
-
-    // max. connect
-    if (strcmp(maintab->m_option5.m_maxconn,"")!=0) {
-      if (sscanf(maintab->m_option5.m_maxconn,"%f",&nf) == 1)
-        opt->maxconn = nf;
-    } else
-      opt->maxconn = -1;
-
-    // retry
-    if (strcmp(maintab->m_option4.m_retry,"")!=0) {
-      if (sscanf(maintab->m_option4.m_retry,"%d",&n) == 1)
-        opt->retry = n;
-    } else
-      opt->retry = -1;
-
-    // user_agent
-    if (strcmp(maintab->m_option6.m_user,"")!=0) {
-      StringCopy(opt->user_agent, maintab->m_option6.m_user);
-    }
-
+    LiveOptionArgs(liveOptionBoxesOf(*maintab), defaults, after);
 		{
 			WhttOptGuard guard;
 			httrackp *const live = guard.live();
 			if (live != NULL) {
-				copy_htsopt(opt, live);
+				report = SetLiveOptions(live, m_liveApplied, after);
 				// replaces the whole box, so send only when it changed. A box the engine
 				// refuses goes back, or it would promise rules the mirror does not have and
 				// the next OK would see nothing to resend.
@@ -927,10 +893,11 @@ void Cinprogress::OnModifyOpt()
 					maintab->m_option7.m_url2 = savedRules;
 			}
 		}
-
-    hts_free_opt(opt);
+    if (!report.IsEmpty())
+      AfxMessageBox(report, MB_OK|MB_ICONEXCLAMATION);
   } else
     maintab->m_option7.m_url2 = savedRules;
+  hts_free_opt(defaults);
   maintab->m_option1.modify=
     maintab->m_option2.modify=
     maintab->m_option3.modify=
@@ -944,11 +911,36 @@ void Cinprogress::OnModifyOpt()
 
 
 // canceller un lien manuellement
-void Cinprogress::StatsBuffer_cancel(int id) {
+void Cinprogress::StatsBuffer_cancel(int row) {
+  t_DrawnTransfer drawn[NStatsBuffer];
+  WHTT_LOCK();
+  memcpy(drawn, m_drawn, sizeof(drawn));
+  WHTT_UNLOCK();
   WhttOptGuard guard;
   httrackp *const opt = guard.live();
-  if (opt != NULL)
-    hts_cancel_file_push(opt, StatsBuffer[id].url_sav);
+  const WhttSkip skip = SkipDrawnRow(opt, drawn, NStatsBuffer, row, hts_cancel_transfer);
+  // TEMPORARY skip investigation trace (PR #300 only)
+  if (row >= 0 && row < NStatsBuffer && getenv("WHTT_SKIP_TRACE") != NULL) {
+    FILE *const fp = fopen(getenv("WHTT_SKIP_TRACE"), "ab");
+    if (fp != NULL) {
+      fprintf(fp, "skip row=%d scan=%d slot=%d id=%u result=%d parsing=%d testing=%d\n", row,
+              drawn[row].scan ? 1 : 0, drawn[row].slot, drawn[row].id, (int) skip,
+              opt != NULL ? hts_is_parsing(opt, -1) : -1, opt != NULL ? hts_is_testing(opt) : -1);
+      fclose(fp);
+    }
+  }
+  switch (skip) {
+  case WHTT_SKIP_SCAN:
+    if (hts_is_testing(opt))
+      hts_cancel_test(opt);
+    hts_cancel_parsing(opt);
+    break;
+  case WHTT_SKIP_REFUSED:
+    ATLTRACE(__FUNCTION__ " : transfer %u in slot %d not queued\r\n", drawn[row].id, drawn[row].slot);
+    break;
+  default:
+    break;
+  }
 }
 void Cinprogress::StatsBuffer_info(int id) {
   WHTT_LOCK();

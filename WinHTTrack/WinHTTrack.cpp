@@ -88,7 +88,6 @@ static char THIS_FILE[] = __FILE__;
 #include "InfoUrl.h"
 
 // No DoModal() outside the main thread!
-#include "wizard.h"
 #include "wizard2.h"
 #include "WizLinks.h"
 #include "XSHBrowseForFolder.h"
@@ -166,7 +165,6 @@ BEGIN_MESSAGE_MAP(CWinHTTrackApp, CWinApp)
 	ON_COMMAND(ID_FILE_MRU_FILE1, OnFileMruFile1)
 	//}}AFX_MSG_MAP
   ON_COMMAND(wm_ViewRestart,OnViewRestart)
-  ON_COMMAND(wm_WizRequest1,OnWizRequest1)
   ON_COMMAND(wm_WizRequest2,OnWizRequest2)
   ON_COMMAND(wm_WizRequest3,OnWizRequest3)
 	// Standard file based document commands
@@ -636,12 +634,21 @@ BOOL CWinHTTrackApp::InitInstance()
   hts_set_error_callback(httrackErrorCallback);
   hts_init();
 
-  /* A DLL whose option set is smaller than our headers' would be written past its end;
-     a larger one is a newer engine, which only appends fields. */
-  if (hts_sizeof_opt() < sizeof(httrackp)) {
-    AfxMessageBox("libhttrack.dll is older than this WinHTTrack. Please reinstall WinHTTrack.",
-                  MB_ICONSTOP);
-    ExitProcess(1);
+  /* Refuse a libhttrack.dll whose structs our headers would misread. */
+  {
+    const char *const abi = HTS_ABI_CHECK();
+
+    if (abi != NULL && WhttSelfTest) {
+      fprintf(stderr, "FATAL: libhttrack.dll does not match: %s\n", abi);
+      fflush(stderr);
+      ExitProcess(3);
+    } else if (abi != NULL) {
+      CString msg;
+      msg.Format("libhttrack.dll does not match this WinHTTrack (%s). Please reinstall WinHTTrack.",
+                 abi);
+      AfxMessageBox(msg, MB_ICONSTOP);
+      ExitProcess(1);
+    }
   }
 
   WhttMutex = CreateMutex(NULL,FALSE,NULL);
@@ -694,32 +701,164 @@ BOOL CWinHTTrackApp::InitInstance()
         printf("MBCS->UTF-8 ok on %d checks\n", nchecks);
       }
     }
-    /* A ticked "No purge" or "No error pages" box must turn its flag off mid-crawl. */
+    /* The options dialog during a mirror: every box reaches the engine as the command line
+       spells it, and an emptied box restores the start value instead of keeping the old one. */
     {
-      static const struct { BOOL nopurge, noerrpage; int delete_old, errpage; } rows[] = {
-        { FALSE, FALSE, HTS_TRUE,  HTS_TRUE  },
-        { TRUE,  FALSE, HTS_FALSE, HTS_TRUE  },
-        { FALSE, TRUE,  HTS_TRUE,  HTS_FALSE },
-        { TRUE,  TRUE,  HTS_FALSE, HTS_FALSE }
-      };
+      httrackp *const defaults = hts_create_opt();
+      httrackp *const live = hts_create_opt();
       int nchecks = 0;
-      for(int k = 0 ; k < (int) (sizeof(rows) / sizeof(rows[0])) ; k++) {
-        COptionTab2 page;
-        page.m_nopurge = rows[k].nopurge;
-        page.m_errpage = rows[k].noerrpage;
-        httrackp *const opt = hts_create_opt();
-        opt->delete_old = opt->errpage = -1;   /* as OnModifyOpt hands it over */
-        SetMidCrawlNoFlags(opt, page);
-        if (opt->delete_old != rows[k].delete_old || opt->errpage != rows[k].errpage) {
-          fprintf(stderr, "FATAL: no-purge=%d no-error-pages=%d gave delete_old=%d errpage=%d\n",
-                  rows[k].nopurge, rows[k].noerrpage, opt->delete_old, opt->errpage);
+      const auto check = [&nchecks](bool ok, const char *what) {
+        if (!ok) {
+          fprintf(stderr, "FATAL: live options: %s\n", what);
           fflush(stderr);
           ExitProcess(3);
-        } else
-          nchecks++;
-        hts_free_opt(opt);
+        }
+        nchecks++;
+      };
+      live->state._hts_in_mirror = 1;   /* what hts_set_live_option() calls running */
+
+      LiveOptionBoxes empty, full;
+      full.testall = full.parseall = full.link = full.nopurge = full.noerrpage = TRUE;
+      full.external = full.remtimeout = full.remslow = TRUE;
+      full.sockets = "6";
+      full.othermax = "1000";
+      full.maxhtml = "2000";
+      full.sizemax = "1000000";
+      full.pausebytes = "500000";
+      full.timeout = "30";
+      full.rateout = "100";
+      full.maxtime = "3600";
+      full.maxrate = "20000";
+      full.maxconn = "0.5";
+      full.retry = "3";
+      full.useragent = "Mozilla/5.0 (test)";
+      CStringArray emptyArgs, fullArgs;
+      LiveOptionArgs(empty, defaults, emptyArgs);
+      LiveOptionArgs(full, defaults, fullArgs);
+      for(INT_PTR i = 0 ; i < emptyArgs.GetSize() ; i++)
+        check(hts_set_live_option(live, emptyArgs[i]) == HTS_LIVE_OK, emptyArgs[i]);
+      for(INT_PTR i = 0 ; i < fullArgs.GetSize() ; i++)
+        check(hts_set_live_option(live, fullArgs[i]) == HTS_LIVE_OK, fullArgs[i]);
+      check((live->travel & HTS_TRAVEL_TEST_ALL) != 0, "full: test-all");
+      check(live->parseall != 0, "full: parseall");
+      check(live->nearlink != 0, "full: nearlink");
+      check(!live->delete_old, "full: delete_old");
+      check(!live->errpage, "full: errpage");
+      check(live->external != 0, "full: external");
+      check(live->hostcontrol == 3, "full: hostcontrol");
+      check(live->maxsoc == 6, "full: maxsoc");
+      check(live->maxfile_nonhtml == 1000, "full: maxfile_nonhtml");
+      check(live->maxfile_html == 2000, "full: maxfile_html");
+      check(live->maxsite == 1000000, "full: maxsite");
+      check(live->fragment == 500000, "full: fragment");
+      check(live->timeout == 30, "full: timeout");
+      check(live->rateout == 100, "full: rateout");
+      check(live->maxtime == 3600, "full: maxtime");
+      check(live->maxrate == 20000, "full: maxrate");
+      check(live->maxconn == 0.5f, "full: maxconn");
+      check(live->retry == 3, "full: retry");
+      check(strcmp(StringBuff(live->user_agent), "Mozilla/5.0 (test)") == 0, "full: user agent");
+
+      /* each page member lands in its own box */
+      {
+        CMainTab tab("selftest");
+        tab.m_option1.m_testall = TRUE;
+        tab.m_option1.m_parseall = FALSE;
+        tab.m_option1.m_link = TRUE;
+        tab.m_option2.m_nopurge = TRUE;
+        tab.m_option2.m_errpage = FALSE;
+        tab.m_option2.m_external = TRUE;
+        tab.m_option4.m_remt = TRUE;
+        tab.m_option4.m_rems = FALSE;
+        tab.m_option4.m_connexion = "5";
+        tab.m_option4.m_timeout = "31";
+        tab.m_option4.m_rate = "101";
+        tab.m_option4.m_retry = "4";
+        tab.m_option5.m_othermax = "1001";
+        tab.m_option5.m_maxhtml = "2001";
+        tab.m_option5.m_sizemax = "1000001";
+        tab.m_option5.m_pausebytes = "500001";
+        tab.m_option5.m_maxtime = "3601";
+        tab.m_option5.m_maxrate = "20001";
+        tab.m_option5.m_maxconn = "0.25";
+        tab.m_option6.m_user = "Mozilla/5.0 (tab)";
+        static const char *const want[] = {
+          "-t", "-%P0", "-n", "-X0", "-o", "-x", "-H1", "-c5", "-m1001,2001", "-M1000001",
+          "-G500001", "-T31", "-J101", "-E3601", "-A20001", "-%c0.25", "-R4",
+          "-FMozilla/5.0 (tab)"
+        };
+        CStringArray got;
+        LiveOptionArgs(liveOptionBoxesOf(tab), defaults, got);
+        check(got.GetSize() == sizeof(want) / sizeof(want[0]), "page boxes: count");
+        for(size_t i = 0 ; i < sizeof(want) / sizeof(want[0]) ; i++)
+          check((INT_PTR) i < got.GetSize() && got[i] == want[i], want[i]);
       }
-      printf("mid-crawl no-flags ok on %d checks\n", nchecks);
+
+      /* an emptied box restores the start value instead of keeping the old limit */
+      CStringArray applied, limited;
+      LiveOptionBoxes b = empty;
+      b.maxrate = "5000";
+      b.maxtime = "60";
+      b.sizemax = "1000";
+      LiveOptionArgs(b, defaults, limited);
+      check(SetLiveOptions(live, applied, limited).IsEmpty() && live->maxrate == 5000,
+            "-A5000 not applied");
+      check(live->maxtime == 60, "-E60 not applied");
+      check(live->maxsite == 1000, "-M1000 not applied");
+      check(SetLiveOptions(live, applied, emptyArgs).IsEmpty(), "clearing limits refused");
+      check(live->maxrate == defaults->maxrate, "an emptied max rate kept the old one");
+      check(live->maxtime <= 0, "an emptied max time kept the old one");
+      check(live->maxsite <= 0, "an emptied max size kept the old one");
+
+      /* no purge and no error pages are -X0 and -o0, as on the command line */
+      check(SetLiveOptions(live, applied, fullArgs).IsEmpty(), "filled boxes refused");
+      check(!live->delete_old, "no purge left delete_old on");
+      check(!live->errpage, "no error pages left errpage on");
+      check((live->travel & HTS_TRAVEL_TEST_ALL) != 0, "-t did not set test-all");
+      check(SetLiveOptions(live, applied, emptyArgs).IsEmpty(), "unticked boxes refused");
+      check(live->delete_old && live->errpage, "unticked boxes left a flag off");
+      check((live->travel & HTS_TRAVEL_TEST_ALL) == 0, "-t0 did not clear test-all");
+
+      /* the user is told about a cap and about a refused value */
+      CStringArray capped, junk;
+      b = empty;
+      b.maxrate = "0";
+      b.sockets = "20";
+      LiveOptionArgs(b, defaults, capped);
+      CString said = SetLiveOptions(live, applied, capped);
+      check(said.Find("-A0") >= 0 && said.Find("-c20") >= 0, "a cap was not reported");
+      check(live->maxrate > 0, "-A0 left the rate without its cap");
+      check(live->maxsoc > 0 && live->maxsoc < 20, "-c20 was not capped");
+      const int maxsoc = live->maxsoc;
+      b = empty;
+      b.sockets = "12abc";
+      LiveOptionArgs(b, defaults, junk);
+      said = SetLiveOptions(live, applied, junk);
+      check(said.Find("refused") >= 0 && said.Find("-c12abc") >= 0, "-c12abc not reported");
+      check(live->maxsoc == maxsoc, "-c12abc changed the sockets");
+
+      /* a refused box still differs from the engine, so the next OK sends it again;
+         the box taken beside it does not go again */
+      live->maxrate = 1234;
+      said = SetLiveOptions(live, applied, junk);
+      check(said.Find("-c12abc") >= 0, "a refused box was not sent again");
+      check(live->maxrate == 1234, "a box the engine took was sent again");
+
+      /* an option whose box did not change is not sent again */
+      check(SetLiveOptions(live, applied, fullArgs).IsEmpty(), "refilled boxes refused");
+      live->timeout = 7;
+      check(SetLiveOptions(live, applied, fullArgs).IsEmpty(), "an unchanged box reported");
+      check(live->timeout == 7, "an unchanged box was sent");
+
+      live->state._hts_in_mirror = 0;
+      hts_free_opt(live);
+      hts_free_opt(defaults);
+      if (nchecks != 98) {
+        fprintf(stderr, "FATAL: live options ran %d checks, expected 98\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("live options ok on %d checks\n", nchecks);
     }
     LANG_SELFTEST_DECODE();
     LANG_SELFTEST_ESCAPE_ORDER();
@@ -782,6 +921,165 @@ BOOL CWinHTTrackApp::InitInstance()
       }
       printf("live opt guard ok on %d checks\n", nchecks);
     }
+    /* The progress list drawn from engine transfer rows, and the transfer Skip cancels. */
+    {
+      static hts_transfer rows[NStatsBuffer + 6];
+      static t_StatsBuffer list[NStatsBuffer];
+      int nchecks = 0;
+      const auto check = [&nchecks](bool ok, const char *what) {
+        if (!ok) {
+          fprintf(stderr, "FATAL: transfer rows: %s\n", what);
+          fflush(stderr);
+          ExitProcess(3);
+        }
+        nchecks++;
+      };
+      const auto row = [](int r, int slot, hts_transfer_state state, int statuscode,
+                          const char *adr, const char *fil) {
+        memset(&rows[r], 0, sizeof(rows[r]));
+        rows[r].struct_size = sizeof(rows[r]);
+        rows[r].slot = slot;
+        rows[r].id = 10 * slot + 1;
+        rows[r].state = state;
+        rows[r].statuscode = statuscode;
+        rows[r].size_total = -1;
+        strcpybuff(rows[r].url_adr, adr);
+        strcpybuff(rows[r].url_fil, fil);
+      };
+      for (int r = 0; r < NStatsBuffer; r++)
+        row(r, r, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/many.html");
+      check(StatsBufferFill(list, NStatsBuffer, rows, NStatsBuffer) == NStatsBuffer,
+            "a full list fills every row");
+      /* engine order: the slot it waits on, then the others from the next slot on */
+      row(0, 3, HTS_TRANSFER_DONE, 200, "www.example.com", "/dir/a.html");
+      rows[0].current = HTS_TRUE;
+      rows[0].size_done = 500;
+      row(1, 4, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/b.html");
+      rows[1].size_done = 300;
+      rows[1].size_total = 1000;
+      row(2, 5, HTS_TRANSFER_OTHER, 0, "www.example.com", "/never.html");
+      row(3, 6, HTS_TRANSFER_DONE, 404, "www.example.com", "/gone.html");
+      row(4, 7, HTS_TRANSFER_CONNECTING, 0, "file://", "/c:/x.html");
+      row(5, 8, HTS_TRANSFER_REQUEST, 0, "www.example.com", "/r.html");
+      row(6, 9, HTS_TRANSFER_DNS, 0, "www.example.com", "/d.html");
+      row(7, 10, HTS_TRANSFER_TLS, 0, "www.example.com", "/t.html");
+      row(8, 0, HTS_TRANSFER_KEEPALIVE, 0, "www.example.com", "/");
+      row(9, 1, HTS_TRANSFER_FTP, 0, "abc://ftp.example.com", "/pub/f.zip");
+      strcpybuff(rows[9].info, "RETR");
+      row(10, 2, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/big.bin");
+      rows[10].size_done = 10000;
+      rows[10].size_total = 0;
+      check(StatsBufferFill(list, NStatsBuffer, rows, 11) == 10, "11 rows, one unnamed, fill 10");
+      static const int order[] = { 3, 4, 2, 7, 8, 9, 10, 0, 1, 6 };
+      for (int i = 0; i < 10; i++) {
+        check(list[i].slot == order[i] && list[i].id == (unsigned int) (10 * order[i] + 1),
+              "rows run current, receiving, opening or idle, finished");
+      }
+      for (int i = 10; i < NStatsBuffer; i++)
+        check(list[i].etat[0] == '\0' && list[i].nom[0] == '\0' && list[i].id == 0,
+              "rows after the last filled one are cleared");
+      check(strcmp(list[0].etat, LANG(LANG_F8)) == 0, "a 200 reads ready");
+      check(list[0].size == 500 && list[0].sizetot == 500, "a finished file of unknown size reads full");
+      check(strcmp(list[0].nom, "www.example.com/dir") == 0 && strcmp(list[0].fichier, "/a.html") == 0,
+            "the name splits at the last slash");
+      check(strcmp(list[1].etat, LANG(LANG_F4)) == 0, "a body read reads receiving");
+      check(list[1].size == 300 && list[1].sizetot == 1000, "a known size is shown as is");
+      check(list[2].size == 10000 % 8192 && list[2].sizetot == 8192, "a zero total size cycles");
+      check(list[2].status == HTS_TRANSFER_RECEIVE, "the detail box gets the state");
+      check(strcmp(list[3].etat, LANG(LANG_F6)) == 0, "connecting reads connect");
+      check(strncmp(list[3].nom, "localhost/", 10) == 0, "file:// reads as localhost");
+      check(strcmp(list[4].etat, LANG(LANG_F5)) == 0, "a request reads request");
+      check(strcmp(list[5].etat, LANG(LANG_F7)) == 0, "a DNS lookup reads search");
+      check(strcmp(list[6].etat, LANG(LANG_F6)) == 0, "a TLS handshake reads connect");
+      check(strcmp(list[7].etat, LANG(LANG_F8)) == 0, "keep-alive reads ready");
+      check(strcmp(list[8].etat, "abc: RETR") == 0, "FTP shows the URL's scheme and status text");
+      check(list[9].etat[0] != '\0' && strcmp(list[9].etat, LANG(LANG_F8)) != 0
+              && strcmp(list[9].etat, LANG(LANG_F9)) != 0, "a 404 reads as its status text");
+      /* Skip cancels what the row showed when painted, even after the list moved on */
+      static int cancelSlot;
+      static unsigned int cancelId;
+      static int cancelCalls;
+      static hts_boolean cancelAnswer;
+      const WhttCancelTransferFn fake = [](httrackp *, int slot, unsigned int id) -> hts_boolean {
+        cancelSlot = slot;
+        cancelId = id;
+        cancelCalls++;
+        return cancelAnswer;
+      };
+      static t_DrawnTransfer drawn[NStatsBuffer];
+      httrackp *const opt = hts_create_opt();
+      PaintDrawnRows(drawn, list, NStatsBuffer, false);
+      check(StatsBufferFill(list, NStatsBuffer, rows + 3, 8) == 8 && list[1].slot != 4,
+            "a refill moves another transfer into the row");
+      cancelAnswer = HTS_TRUE;
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 1, fake) == WHTT_SKIP_QUEUED
+              && cancelSlot == 4 && cancelId == 41, "Skip cancels the painted transfer");
+      cancelAnswer = HTS_FALSE;
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 2, fake) == WHTT_SKIP_REFUSED
+              && cancelSlot == 2 && cancelId == 21, "a refused cancel is reported");
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 10, fake) == WHTT_SKIP_NONE
+              && SkipDrawnRow(NULL, drawn, NStatsBuffer, 1, fake) == WHTT_SKIP_NONE
+              && SkipDrawnRow(opt, drawn, NStatsBuffer, NStatsBuffer, fake) == WHTT_SKIP_NONE
+              && cancelCalls == 2, "an idle row, no mirror or a row past the list cancels nothing");
+      PaintDrawnRows(drawn, list, NStatsBuffer, true);
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 0, fake) == WHTT_SKIP_SCAN && cancelCalls == 2,
+            "Skip on the scan row cancels the scan");
+      check(SkipDrawnRow(opt, drawn, NStatsBuffer, 1, fake) == WHTT_SKIP_REFUSED
+              && cancelSlot == list[1].slot, "the rows under the scan row keep their transfers");
+      PaintDrawnRows(drawn, list, NStatsBuffer, false);
+      check(!drawn[0].scan && drawn[0].id == list[0].id, "row 0 shows its transfer once the scan ends");
+      hts_free_opt(opt);
+      /* a current slot in a state the GUI does not name gets no row */
+      row(0, 5, HTS_TRANSFER_OTHER, 0, "www.example.com", "/odd.html");
+      rows[0].current = HTS_TRUE;
+      row(1, 6, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/next.html");
+      check(StatsBufferFill(list, NStatsBuffer, rows, 2) == 1 && list[0].slot == 6,
+            "an unnamed current slot is skipped");
+      row(0, 1, HTS_TRANSFER_FTP, 0, "abcd://ftp.example.com", "/pub/f.zip");
+      strcpybuff(rows[0].info, "RETR");
+      check(StatsBufferFill(list, NStatsBuffer, rows, 1) == 1 && strcmp(list[0].etat, "ftp: RETR") == 0,
+            "a scheme of four letters or more reads ftp");
+      for (int r = 0; r < NStatsBuffer + 6; r++)
+        row(r, r, HTS_TRANSFER_RECEIVE, 200, "www.example.com", "/many.html");
+      check(StatsBufferFill(list, NStatsBuffer, rows, NStatsBuffer + 6) == NStatsBuffer,
+            "more transfers than rows fill the list and stop");
+      check(StatsBufferFill(list, NStatsBuffer, rows, 0) == 0 && list[0].etat[0] == '\0',
+            "no transfer clears the list");
+      if (nchecks != 42) {
+        fprintf(stderr, "FATAL: transfer rows ran %d checks, expected 42\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("transfer rows ok on %d checks\n", nchecks);
+    }
+    /* Our sizes are each the caller's side: a bigger opt is an older DLL, a smaller one a newer. */
+    {
+      const size_t o = sizeof(httrackp), s = sizeof(hts_stat_struct), b = sizeof(lien_back),
+                   k = sizeof(htsblk);
+      const struct { size_t opt, back; BOOL accepted; } cases[] = {
+        { o,     b,     TRUE },
+        { o - 8, b,     TRUE },
+        { o + 8, b,     FALSE },
+        { o,     b + 8, FALSE }
+      };
+      int nchecks = 0;
+      for(int i=0 ; i < (int) (sizeof(cases)/sizeof(cases[0])) ; i++) {
+        const char *const abi = hts_abi_check(cases[i].opt, s, cases[i].back, k);
+        if ((abi == NULL) != (cases[i].accepted != FALSE)) {
+          fprintf(stderr, "FATAL: engine check on opt %u, lien_back %u gave '%s'\n",
+                  (unsigned) cases[i].opt, (unsigned) cases[i].back, abi != NULL ? abi : "accepted");
+          fflush(stderr);
+          ExitProcess(3);
+        } else
+          nchecks++;
+      }
+      if (nchecks != 4) {
+        fprintf(stderr, "FATAL: engine check ran %d checks, expected 4\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("engine check ok on %d checks\n", nchecks);
+    }
     /* Same cases as tools/rules-split-test.cpp, now checked against the real MFC CString. */
     {
       CString err;
@@ -798,6 +1096,23 @@ BOOL CWinHTTrackApp::InitInstance()
         ExitProcess(3);
       }
       printf("rule splitting ok on %d checks\n", nchecks);
+    }
+    /* The words a launch refuses, asked of the engine this build ships. */
+    {
+      CString err;
+      const int nchecks = launchCheckCases(&err);
+
+      if (nchecks == 0) {
+        fprintf(stderr, "FATAL: launch check: %s\n", (LPCSTR) err);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      if (nchecks != 19) {
+        fprintf(stderr, "FATAL: launch check ran %d checks, expected 19\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("launch check ok on %d checks\n", nchecks);
     }
     /* Same cases as tools/cookie-file-test.cpp, now checked against the real MFC CString. */
     {
@@ -3205,15 +3520,6 @@ void CWinHTTrackApp::OnViewRestart() {
   WHTT_UNLOCK();
 
   this_CSplitterFrame->SetNewView(0,1,RUNTIME_CLASS(CDialogContainer));
-}
-
-void CWinHTTrackApp::OnWizRequest1() {
-  wizard diawiz;
-  diawiz.m_question=WIZ_question;
-  diawiz.DoModal();
-  // User-typed, so clip rather than abort on a long one.
-  WIZ_reponse[0] = '\0';
-  strlncatbuff(WIZ_reponse, (LPCTSTR) diawiz.m_reponse, sizeof(WIZ_reponse), sizeof(WIZ_reponse) - 1);
 }
 
 void CWinHTTrackApp::OnWizRequest2() {

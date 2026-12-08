@@ -405,6 +405,27 @@ BOOL Ctrans::OnWizardFinish( )
   if (!dialog1->WriteBrowserLogins(ShellOptions->path, ShellOptions->url,
                                    ShellOptions->filelist))
     return 0;    // cancel
+  // a word the engine refuses aborts the mirror, so name it while the boxes can be edited
+  if (DoLaunchMirror) {
+    CString token;
+    const char *box = NULL;
+
+    if (launchTokenRefused(ShellOptions->url, &token))
+      box = "Web Addresses";
+    else if (launchTokenRefused(ShellOptions->buff_filtres, &token))
+      box = "Scan Rules";
+    if (box != NULL) {
+      CString msg;
+
+      if (token.GetLength() > 200)
+        token = token.Left(200) + "...";
+      msg.Format("The mirror was not started, because HTTrack cannot use this word from "
+                 "the %s box:\n\n%s\n\nCorrect or remove this word, then try again. Do not "
+                 "put double quotes around an address or a rule.", box, (LPCSTR) token);
+      AfxMessageBox(msg, MB_ICONSTOP);
+      return 0;    // cancel
+    }
+  }
 
   // Index "top" si nécessaire!
   if (maintab->m_option3.m_windebug) {

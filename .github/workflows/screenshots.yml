@@ -14,9 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'walk (every screen) or probe (can this machine render at all)'
+        description: 'walk (every screen), probe (can this machine render at all), or lifecycle (start, stop and end mirrors)'
         type: choice
-        options: [walk, probe]
+        options: [walk, probe, lifecycle]
         default: walk
       platform:
         description: 'arch to walk: x64, ARM64, or both'
@@ -112,10 +112,10 @@ jobs:
       # answers the same question in either, so it stays light.
       matrix:
         platform: ${{ fromJSON(inputs.platform == 'x64' && '["x64"]' || inputs.platform == 'ARM64' && '["ARM64"]' || '["x64","ARM64"]') }}
-        theme: ${{ fromJSON((inputs.mode == 'probe' || inputs.theme == 'light') && '["light"]' || inputs.theme == 'dark' && '["dark"]' || '["light","dark"]') }}
+        theme: ${{ fromJSON((inputs.mode == 'probe' || inputs.mode == 'lifecycle' || inputs.theme == 'light') && '["light"]' || inputs.theme == 'dark' && '["dark"]' || '["light","dark"]') }}
     # Nothing on an x64 runner can start an ARM64 image, so that leg is native hardware.
     runs-on: ${{ matrix.platform == 'ARM64' && 'windows-11-arm' || 'windows-2022' }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     # Shares the Windows runners with the build; queue: max, as the default cancels a waiter.
     # Per arch, because the two draw from different runner pools.
     concurrency:
@@ -205,6 +205,10 @@ jobs:
           if ($env:THEME -eq 'dark') { $dark = @('--dark') }
           # The probe only answers whether the machine renders at all, and takes no site.
           if ($env:MODE -eq 'probe') { $script = 'screenshot-probe.py'; $site = @(); $lang = @(); $dark = @() }
+          if ($env:MODE -eq 'lifecycle') {
+            python -m pip install --quiet pyftpdlib
+            $script = 'mirror-lifecycle.py'; $site = @(); $lang = @(); $dark = @()
+          }
           Write-Host "running $script"
           python "tools\$script" --exe $env:EXE --out shots @site @lang @dark
 
