@@ -1204,6 +1204,9 @@ static int linkFailedCount = 0;
 void __cdecl httrackengine_linkfailed(t_hts_callbackarg *carg, httrackp *opt,
                                       const char *adr, const char *fil,
                                       int statuscode, const char *msg) {
+  /* a transfer cut by Stop or an exit is not a network failure */
+  if (hts_stop_requested(opt))
+    return;
   WHTT_LOCK();
   if (linkFailedCount < INT_MAX)
     linkFailedCount++;

@@ -426,7 +426,7 @@ runs:
         if ("$so" -notmatch 'option set free ok on 7 checks') {
           throw "selftest did not check when global_opt may be freed"
         }
-        if ("$so" -notmatch 'failed links ok on 7 checks') {
+        if ("$so" -notmatch 'failed links ok on 8 checks') {
           throw "selftest did not check the failed links on the end panel"
         }
 

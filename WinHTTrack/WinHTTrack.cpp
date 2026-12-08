@@ -2502,6 +2502,32 @@ BOOL CWinHTTrackApp::InitInstance()
       } else
         nchecks++;
 
+      /* the engine reports the FTP transfer a Stop cut as failed */
+      {
+        httrackp *const live = hts_create_opt();
+        BOOL listed, after_stop;
+
+        linkFailedReset();
+        strcpybuff(msg, "X");
+        httrackengine_linkfailed(NULL, live, "ftp://127.0.0.1", "/c.bin", -1, "");
+        linkFailedAppend(msg, sizeof(msg));
+        listed = strstr(msg, "ftp://127.0.0.1/c.bin") != NULL;
+        linkFailedReset();
+        strcpybuff(msg, "X");
+        (void) hts_request_stop(live, 1);
+        httrackengine_linkfailed(NULL, live, "ftp://127.0.0.1", "/c.bin", -1, "");
+        linkFailedAppend(msg, sizeof(msg));
+        after_stop = strcmp(msg, "X") != 0;
+        hts_free_opt(live);
+        if (!listed || after_stop) {
+          fprintf(stderr, "FATAL: a stopped transfer: listed before the stop %d, after it %d\n",
+                  (int) listed, (int) after_stop);
+          fflush(stderr);
+          ExitProcess(3);
+        } else
+          nchecks++;
+      }
+
       linkFailedReset();
       strcpybuff(msg, "X");
       linkFailedAppend(msg, sizeof(msg));
@@ -2512,8 +2538,8 @@ BOOL CWinHTTrackApp::InitInstance()
       } else
         nchecks++;
 
-      if (nchecks != 7) {
-        fprintf(stderr, "FATAL: failed links ran %d checks, expected 7\n", nchecks);
+      if (nchecks != 8) {
+        fprintf(stderr, "FATAL: failed links ran %d checks, expected 8\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }
