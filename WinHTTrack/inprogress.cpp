@@ -918,7 +918,18 @@ void Cinprogress::StatsBuffer_cancel(int row) {
   WHTT_UNLOCK();
   WhttOptGuard guard;
   httrackp *const opt = guard.live();
-  switch (SkipDrawnRow(opt, drawn, NStatsBuffer, row, hts_cancel_transfer)) {
+  const WhttSkip skip = SkipDrawnRow(opt, drawn, NStatsBuffer, row, hts_cancel_transfer);
+  // TEMPORARY skip investigation trace (PR #300 only)
+  if (row >= 0 && row < NStatsBuffer && getenv("WHTT_SKIP_TRACE") != NULL) {
+    FILE *const fp = fopen(getenv("WHTT_SKIP_TRACE"), "ab");
+    if (fp != NULL) {
+      fprintf(fp, "skip row=%d scan=%d slot=%d id=%u result=%d parsing=%d testing=%d\n", row,
+              drawn[row].scan ? 1 : 0, drawn[row].slot, drawn[row].id, (int) skip,
+              opt != NULL ? hts_is_parsing(opt, -1) : -1, opt != NULL ? hts_is_testing(opt) : -1);
+      fclose(fp);
+    }
+  }
+  switch (skip) {
   case WHTT_SKIP_SCAN:
     if (hts_is_testing(opt))
       hts_cancel_test(opt);

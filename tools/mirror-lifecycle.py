@@ -130,10 +130,11 @@ class Site(BaseHTTPRequestHandler):
             if m.group(1) == "ok.html":
                 return 200, None, page("ok", [])
             return 200, None, page("s1", ["ok.html", "missing.html"])
-        m = re.fullmatch(r"/slow-(\w+)/(?:p(\d+)\.html)?", p)
+        m = re.fullmatch(r"/(slow|few)-(\w+)/(?:p(\d+)\.html)?", p)
         if m:
-            if m.group(2) is None:
-                return 200, None, page("slow", [f"p{k}.html" for k in range(1, 9)])
+            if m.group(3) is None:
+                n = 9 if m.group(1) == "slow" else 4
+                return 200, None, page("slow", [f"p{k}.html" for k in range(1, n)])
             return 200, None, page("slow page", [], self.slow_size), "slow"
         m = re.fullmatch(r"/fast-(\w+)/(?:p(\d+)\.html)?", p)
         if m:
@@ -816,9 +817,10 @@ def scenario_close(env, app):
     )
 
 
-def scenario_skip(env, app):
+def scenario_skip(env, app, project="lc-skip", top="/slow-s6/"):
     """Skip one painted row: that URL's connection closes, and the others keep going."""
-    app.start("lc-skip", env.base, [env.url("/slow-s6/")])
+    trace = os.environ["WHTT_SKIP_TRACE"]
+    app.start(project, env.base, [env.url(top)])
     rx = re.compile(r"^/p\d+\.html$")
 
     def painted():
@@ -831,7 +833,7 @@ def scenario_skip(env, app):
     row, nm, nn, button = live[1] if len(live) > 1 else live[0]
     path = nm[nm.index("/") :] + nn
     print(f"  rows: {[(r[0], r[1], r[2]) for r in live]}; skipping row {row} {nm}{nn}")
-    others = {r["path"] for r in LOG.match(r"^/slow-s6/p\d+\.html$") if r["outcome"] == "open"}
+    others = {r["path"] for r in LOG.match("^" + top + r"p\d+\.html$") if r["outcome"] == "open"}
     others.discard(path)
     t_skip = time.monotonic()
     click(button)
@@ -850,7 +852,12 @@ def scenario_skip(env, app):
         )
         time.sleep(8)
     after = time.monotonic()
-    LOG.dump(r"^/slow-s6/p")
+    LOG.dump("^" + top + "p")
+    try:
+        with open(trace) as f:
+            print("  --- skip trace ---\n" + f.read())
+    except OSError as e:
+        print(f"  no skip trace: {e}")
 
     def closed_early(p):
         rows = [r for r in LOG.match("^" + re.escape(p) + "$") if r["t0"] < t_skip]
@@ -874,7 +881,7 @@ def scenario_skip(env, app):
 
     for log in ("hts-log.txt", "hts-err.txt"):
         try:
-            with open(os.path.join(env.base, "lc-skip", log), errors="replace") as f:
+            with open(os.path.join(env.base, project, log), errors="replace") as f:
                 print(f"  --- {log} ---\n" + "".join(f.readlines()[-30:]))
         except OSError as e:
             print(f"  no {log}: {e}")
@@ -893,6 +900,8 @@ SCENARIOS = [
     ("slow-end-control", slow_end_control, 540),
     ("close", scenario_close, 180),
     ("skip", scenario_skip, 240),
+    # TEMPORARY control: 3 pages fit the 4 sockets, so the engine never parks in its socket wait.
+    ("skip-few", lambda env, app: scenario_skip(env, app, "lc-skip-few", "/few-s8/"), 240),
 ]
 
 
@@ -946,8 +955,9 @@ def main():
     ap.add_argument("--resource-h", default=os.path.join("WinHTTrack", "resource.h"))
     ap.add_argument("--base-path", default=r"C:\lc-mirror")
     ap.add_argument("--ftp-root", default=r"C:\lc-ftp")
-    ap.add_argument("--only", default="", help="comma-separated scenario names")
+    ap.add_argument("--only", default="skip,skip-few", help="comma-separated scenario names")
     args = ap.parse_args()
+    os.environ["WHTT_SKIP_TRACE"] = os.path.join(os.path.abspath(args.out), "skip-trace.txt")
 
     ids = resource_ids(args.resource_h)
     os.makedirs(args.out, exist_ok=True)
