@@ -123,9 +123,6 @@ extern "C" {
 //int INREDRAW_LOCKED=0;      // refresh graphique en cours
 //int INFILLMEM_LOCKED=0;     // refresh mémoire en cours
 int HTTRACK_result=0;
-/* HTTRACK_result for a mirror the engine never saw, next to -100 for one it crashed on.
-   Both sit outside the 0, 1 and -1 that hts_main2() returns. */
-#define HTTRACK_NO_THREAD (-101)
 //
 CInfoUrl* _Cinprogress_inst=NULL;
 
@@ -157,7 +154,7 @@ LONG WhttMirrorBegin() {
   gen = InterlockedIncrement(&WhttMirrorGen);
   termine=termine_requested=shell_terminated=soft_term_requested=0;
   /* A mirror given up on never writes one, so the end panel must not show the last. */
-  HTTRACK_result = 0;
+  HTTRACK_result = HTTRACK_NO_RESULT;
   WHTT_UNLOCK();
   return gen;
 }
@@ -1135,9 +1132,13 @@ void __cdecl httrackengine_uninit(t_hts_callbackarg *carg) {  // appelé en fin 
   /* This runs before hts_main2() closes opt->log, which a live call still writes to. */
   WhttOptEngineEnded(gen);
   /* A mirror lance() gave up on must not hang up or shut down the next one. */
-  if (!WhttMirrorIsCurrent(gen))
+  WHTT_LOCK();
+  const BOOL stale = !WhttMirrorIsCurrent(gen);
+  if (!stale)
+    InterlockedIncrement(&WhttMirrorFinishes);
+  WHTT_UNLOCK();
+  if (stale)
     return;
-  InterlockedIncrement(&WhttMirrorFinishes);
   // Finished
   PlaySound("MirrorFinished", NULL, SND_ASYNC | SND_NOWAIT | SND_APPLICATION);
 
@@ -2286,6 +2287,15 @@ BOOL isMirrorCutShort(hts_tristate completed) {
 }
 
 // see Shell.h
+WhttEndPanel WhttEndPanelFor(int result, hts_tristate completed) {
+  if (result == HTTRACK_NO_RESULT)
+    return WHTT_END_NO_RESULT;
+  if (result != 0)
+    return WHTT_END_ERROR;
+  return isMirrorCutShort(completed) ? WHTT_END_STOPPED : WHTT_END_FINISHED;
+}
+
+// see Shell.h
 void firstLineOf(const char *msg, char *dest, size_t size) {
   size_t n = 0;
 
@@ -2708,7 +2718,7 @@ void lance(LONG gen) {
     //
 #if SHELL_MULTITHREAD
     Robot_params al;
-    linkFailedReset();   // no engine thread runs yet
+    linkFailedReset();   // a given-up mirror's thread may still run, but its linkfailed is gated
     al.argc=argc;
     al.argv=argv;
     al.generation=gen;
@@ -2782,7 +2792,11 @@ void lance(LONG gen) {
     /* New pannel */
     /* The panel outlives one mirror, so a stop must not title the next one. */
     end_mirror_title[0] = '\0';
-    if (result) {      // erreur?
+    const WhttEndPanel panel = WhttEndPanelFor(result, global_opt != NULL
+                                               ? hts_mirror_completed(global_opt) : HTS_DEFAULT);
+    if (panel == WHTT_END_NO_RESULT) {
+      strcpybuff(end_mirror_msg, "The engine did not report its result in time. See log file(s) to check what was saved.");
+    } else if (panel == WHTT_END_ERROR) {      // erreur?
       strcpybuff(end_mirror_msg,LANG(LANG_F19 /*"A problem occured during the mirror\n  \"","Un problème est survenu pendant le miroir\n  \""*/));
       strcatbuff(end_mirror_msg,"\"");
       if (result == HTTRACK_NO_THREAD) {
@@ -2800,8 +2814,7 @@ void lance(LONG gen) {
       strcatbuff(end_mirror_msg,"\"");
       strcatbuff(end_mirror_msg,LANG(LANG_F21 /*"\nSee the log file if necessary.\n\nClick OK to quit WinHTTrack.\n\nThanks for using WinHTTrack!","\nVoir le fichier log au besoin\n\nCliquez sur OK pour quitter WinHTTrack\n\nMerci d'utiliser WinHTTrack."*/));
       //AfxMessageBox(s,MB_OK+MB_ICONINFORMATION);
-    } else if (global_opt != NULL
-               && isMirrorCutShort(hts_mirror_completed(global_opt))) {
+    } else if (panel == WHTT_END_STOPPED) {
       strcpybuff(end_mirror_msg,LANG(LANG_F22s /*"Mirroring operation stopped before the end.\nThe files already downloaded are kept.\nSee log file(s) if necessary.\n\nThanks for using WinHTTrack!"*/));
       /* Its own first line, so the title is translated wherever the body is (#176). */
       firstLineOf(end_mirror_msg, end_mirror_title, sizeof(end_mirror_title));
