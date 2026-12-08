@@ -51,7 +51,6 @@ Please visit our Website: http://www.httrack.com
 #define IDD_OPTION                      143
 #define IDD_Debut                       147
 #define IDD_fin                         148
-#define IDD_wizard                      149
 #define IDD_fin2                        150
 #define IDD_inprogress                  151
 #define IDD_wizard_yn                   152
@@ -225,7 +224,6 @@ Please visit our Website: http://www.httrack.com
 #define IDC_avant                       1062
 #define IDC_ext1                        1062
 #define IDC_ext2                        1063
-#define IDC_reponse                     1064
 #define IDC_question                    1065
 #define IDC_othermax                    1066
 #define IDC_ext3                        1066
@@ -427,7 +425,6 @@ Please visit our Website: http://www.httrack.com
 #define IDC_STATIC_footer               1197
 #define IDC_STATIC_tip                  1198
 #define IDC_STATIC_accept_language      1198
-#define IDC_STATIC_answer               1199
 #define IDC_STATIC_other_headers        1199
 #define IDC_STATIC_travel               1200
 #define IDC_STATIC_default_referer      1200
