@@ -235,8 +235,28 @@ private:
   httrackp *m_opt;
 };
 
-/* Open or close the engine's claim, from its own init and uninit callbacks. */
+/* Open the engine's claim, from its init callback. */
 void WhttOptSetEngineRunning(BOOL running);
+
+/* Close the claim, from mirror GEN's uninit callback. A no-op unless GEN holds it. */
+void WhttOptEngineEnded(LONG gen);
+
+/* HTTRACK_result when no engine thread started, and when its result never came. */
+#define HTTRACK_NO_THREAD (-101)
+#define HTTRACK_NO_RESULT (-102)
+
+/* Begin a mirror: clear its end flags, set its result to HTTRACK_NO_RESULT, and return its generation. */
+LONG WhttMirrorBegin();
+
+/* Is GEN the newest mirror WhttMirrorBegin() started? */
+BOOL WhttMirrorIsCurrent(LONG gen);
+
+/* How many uninit callbacks ran their end-of-mirror actions. Exposed for --selftest. */
+LONG WhttMirrorFinishCount();
+
+/* Publish mirror GEN's result and end. Returns FALSE, changing nothing, once a later
+   mirror has begun. Exposed for --selftest. */
+BOOL WhttMirrorEnd(LONG gen, int result);
 
 /* How long a free waits for the mirror on global_opt to stop. Past it the option set is
    leaked rather than freed under an engine thread. */
@@ -245,13 +265,14 @@ void WhttOptSetEngineRunning(BOOL running);
 /* Mark global_opt as handed to hts_main2(), so a free waits for that mirror to stop. */
 void WhttOptSetMainStarted();
 
-/* OPT's mirror crashed, so the next free leaks it at once. A no-op once OPT is no longer
-   global_opt. */
+/* OPT's mirror crashed, so drop its claim, and the next free leaks it at once. A no-op
+   once OPT is no longer global_opt. */
 void WhttOptAbandon(const httrackp *opt);
 
-/* Free global_opt, create its replacement and drop the engine's claim. Returns FALSE when
-   the old mirror did not stop within WAITMS, so its option set was leaked. */
-BOOL WhttOptRecreate(int waitMs = WHTT_OPT_STOP_WAIT_MS);
+/* Free global_opt, create its replacement for mirror GEN and drop the engine's claim.
+   Returns FALSE when the old mirror did not stop within WAITMS, so its option set was
+   leaked. */
+BOOL WhttOptRecreate(int waitMs = WHTT_OPT_STOP_WAIT_MS, LONG gen = 0);
 
 /* Free global_opt for the last time, when the application goes away. Returns as
    WhttOptRecreate() does. */
@@ -260,8 +281,9 @@ BOOL WhttOptDestroy(int waitMs = WHTT_OPT_STOP_WAIT_MS);
 /* How many option sets the two calls above have freed. Exposed for --selftest. */
 LONG WhttOptFreeCount();
 
-/* Hook every engine callback the GUI uses on OPT. Exposed for --selftest. */
-void WhttChainCallbacks(httrackp *opt);
+/* Hook every engine callback the GUI uses on OPT, for the mirror WhttMirrorBegin() gave GEN.
+   Exposed for --selftest. */
+void WhttChainCallbacks(httrackp *opt, LONG gen);
 
 /* The engine's linkfailed hook: it records one link whose transfer failed. */
 void __cdecl httrackengine_linkfailed(t_hts_callbackarg *carg, httrackp *opt,
@@ -445,6 +467,12 @@ BOOL isMaxRetryAfterArgument(const CString &value);
    no mirror ran, so it is not a stop. Exposed for --selftest. */
 BOOL isMirrorCutShort(hts_tristate completed);
 
+/* The end panels a mirror can show. */
+enum WhttEndPanel { WHTT_END_ERROR, WHTT_END_NO_RESULT, WHTT_END_STOPPED, WHTT_END_FINISHED };
+
+/* Picks the end panel for RESULT and the engine's verdict COMPLETED (HTS_DEFAULT without an option set). Exposed for --selftest. */
+WhttEndPanel WhttEndPanelFor(int result, hts_tristate completed);
+
 /* DEST takes MSG up to its first line break, NUL-terminated and truncated to SIZE.
    Exposed for --selftest. */
 void firstLineOf(const char *msg, char *dest, size_t size);
@@ -547,6 +575,8 @@ typedef struct Robot_params {
   /* The engine thread raises this once hts_main2() has returned, and never closes it.
      lance() creates it, and closes it only once the wait has seen it. */
   HANDLE resultsReady;
+  /* From WhttMirrorBegin(), so a thread lance() gave up on cannot end a later mirror. */
+  LONG generation;
 } Robot_params;
 
 // Lancement du miroir
