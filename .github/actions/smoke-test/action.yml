@@ -440,7 +440,7 @@ runs:
         if ("$so" -notmatch 'stale mirror ok on 14 checks') {
           throw "selftest did not check that a mirror given up on leaves the next one alone"
         }
-        if ("$so" -notmatch 'failed links ok on 7 checks') {
+        if ("$so" -notmatch 'failed links ok on 8 checks') {
           throw "selftest did not check the failed links on the end panel"
         }
 
