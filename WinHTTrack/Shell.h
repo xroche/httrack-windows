@@ -241,7 +241,12 @@ void WhttOptSetEngineRunning(BOOL running);
 /* Close the claim, from mirror GEN's uninit callback. A no-op unless GEN holds it. */
 void WhttOptEngineEnded(LONG gen);
 
-/* Begin a mirror: clear its end flags and result, and return its generation. */
+/* HTTRACK_result for a mirror the engine never saw, and for one whose result never came.
+   Both sit outside the 0, 1 and -1 that hts_main2() returns and the -100 of a crash. */
+#define HTTRACK_NO_THREAD (-101)
+#define HTTRACK_NO_RESULT (-102)
+
+/* Begin a mirror: set its end flags and result to "none yet", and return its generation. */
 LONG WhttMirrorBegin();
 
 /* Is GEN the newest mirror WhttMirrorBegin() started? */
@@ -462,6 +467,13 @@ BOOL isMaxRetryAfterArgument(const CString &value);
    mirror has ended, because HTS_FALSE also means still running. HTS_DEFAULT means
    no mirror ran, so it is not a stop. Exposed for --selftest. */
 BOOL isMirrorCutShort(hts_tristate completed);
+
+/* What the end panel says. */
+enum WhttEndPanel { WHTT_END_ERROR, WHTT_END_NO_RESULT, WHTT_END_STOPPED, WHTT_END_FINISHED };
+
+/* The end panel for a mirror's RESULT and the engine's verdict COMPLETED, HTS_DEFAULT when
+   there is no option set. Exposed for --selftest. */
+WhttEndPanel WhttEndPanelFor(int result, hts_tristate completed);
 
 /* DEST takes MSG up to its first line break, NUL-terminated and truncated to SIZE.
    Exposed for --selftest. */

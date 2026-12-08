@@ -258,6 +258,14 @@ static DWORD WINAPI selftestEndLate(LPVOID) {
   return 0;
 }
 
+/* Runs the uninit callback of the option set ARG on its own thread. */
+static DWORD WINAPI selftestUninit(LPVOID arg) {
+  httrackp *const opt = (httrackp*) arg;
+
+  opt->callbacks_fun->uninit.fun(opt->callbacks_fun->uninit.carg);
+  return 0;
+}
+
 /* Arms both late signals and hands back the thread that will raise them. */
 static HANDLE selftestStartLateEngine(void) {
   HANDLE late;
@@ -2743,9 +2751,23 @@ BOOL CWinHTTrackApp::InitInstance()
       httrackp *const optB = hts_create_opt();
       const LONG genA = WhttMirrorBegin();
       LONG genB, finishes;
-      struct { BOOL ok; const char *what; } r[14];
+      struct { BOOL ok; const char *what; } r[32];
       int n = 0, nchecks = 0;
       char msg[1024];
+      InpInfo before;
+      hts_stat_struct stats;
+      HANDLE uninitB;
+      BOOL abandoned;
+      /* Records one check, and fails loudly rather than write past r. */
+      auto check = [&](BOOL ok, const char *what) {
+        if (n >= (int) _countof(r)) {
+          fprintf(stderr, "FATAL: stale mirror has more checks than its %d slots\n", (int) _countof(r));
+          fflush(stderr);
+          ExitProcess(3);
+        }
+        r[n].ok = ok;
+        r[n++].what = what;
+      };
 
       WhttChainCallbacks(optA, genA);
       WhttOptRecreate(WHTT_OPT_STOP_WAIT_MS, genA);
@@ -2753,72 +2775,99 @@ BOOL CWinHTTrackApp::InitInstance()
       HTTRACK_result = -100;
       genB = WhttMirrorBegin();
       WhttChainCallbacks(optB, genB);
-      r[n].ok = HTTRACK_result == 0;
-      r[n++].what = "B began on the previous mirror's result";
+      check(HTTRACK_result == HTTRACK_NO_RESULT
+            && WhttEndPanelFor(HTTRACK_result, HTS_TRUE) == WHTT_END_NO_RESULT,
+            "B began on the previous mirror's result, or its end panel reads as finished");
       finishes = WhttMirrorFinishCount();
 
       /* B's engine thread still waits to free A's option set, so A's uninit must drop its claim. */
       optA->callbacks_fun->uninit.fun(optA->callbacks_fun->uninit.carg);
-      r[n].ok = WhttOptGuard().live() == NULL;
-      r[n++].what = "A's uninit kept its claim while B waited to free it";
-      r[n].ok = WhttMirrorFinishCount() == finishes;
-      r[n++].what = "A's uninit hung up or shut down during B";
+      check(WhttOptGuard().live() == NULL,
+            "A's uninit kept its claim while B waited to free it");
+      check(WhttMirrorFinishCount() == finishes,
+            "A's uninit hung up or shut down during B");
 
       WhttOptRecreate(WHTT_OPT_STOP_WAIT_MS, genB);
       WhttOptSetEngineRunning(TRUE);    /* B's init callback */
       optA->callbacks_fun->uninit.fun(optA->callbacks_fun->uninit.carg);
-      r[n].ok = WhttOptGuard().live() != NULL && WhttMirrorFinishCount() == finishes;
-      r[n++].what = "A's uninit ended B's claim";
+      check(WhttOptGuard().live() != NULL && WhttMirrorFinishCount() == finishes,
+            "A's uninit ended B's claim");
 
-      HTTRACK_result = 0;
-      r[n].ok = !WhttMirrorEnd(genA, -100) && !termine && HTTRACK_result == 0;
-      r[n++].what = "A's end wrote B's termine or result";
+      check(!WhttMirrorEnd(genA, -100) && !termine && HTTRACK_result == HTTRACK_NO_RESULT,
+            "A's end wrote B's termine or result");
 
       /* A's engine callbacks must not stop B or write into B's window. */
-      optA->callbacks_fun->end.fun(optA->callbacks_fun->end.carg, optA);
-      r[n].ok = !termine;
-      r[n++].what = "A's end callback ended B";
+      check(optA->callbacks_fun->end.fun(optA->callbacks_fun->end.carg, optA) == 1
+            && !termine,
+            "A's end callback ended B, or did not return 1");
+      /* A refresh is pending, so an ungated tick would copy A's numbers into B's window. */
       SInfo.stat_timestart = -1;
-      r[n].ok = optA->callbacks_fun->loop.fun(optA->callbacks_fun->loop.carg, optA,
-                                              NULL, 0, 0, 0, 0, 0, NULL) == 0
-        && SInfo.stat_timestart == -1;
-      r[n++].what = "A's loop callback went on, or wrote B's progress";
+      SInfo.ask_refresh = 1;
+      memset(&stats, 0, sizeof(stats));
+      before = SInfo;
+      check(optA->callbacks_fun->loop.fun(optA->callbacks_fun->loop.carg, optA,
+                                          NULL, 1, -1, 7, 9, 11, &stats) == 0
+            && memcmp(&before, &SInfo, sizeof(SInfo)) == 0,
+            "A's loop callback went on, or wrote B's progress");
+      SInfo.ask_refresh = 0;
       linkFailedReset();
       optA->callbacks_fun->linkfailed.fun(optA->callbacks_fun->linkfailed.carg, optA,
                                           "example.com", "/a.html", -2, "Connect Error");
       msg[0] = '\0';
       linkFailedAppend(msg, sizeof(msg));
-      r[n].ok = msg[0] == '\0';
-      r[n++].what = "A's linkfailed callback listed a link on B's end panel";
+      check(msg[0] == '\0',
+            "A's linkfailed callback listed a link on B's end panel");
 
       /* The same calls for B must still reach B's state. */
-      r[n].ok = optB->callbacks_fun->loop.fun(optB->callbacks_fun->loop.carg, optB,
-                                              NULL, 0, 0, 0, 0, 0, NULL) == 1
-        && SInfo.stat_timestart != -1;
-      r[n++].what = "B's loop callback did not reach B's progress";
+      check(optB->callbacks_fun->loop.fun(optB->callbacks_fun->loop.carg, optB,
+                                          NULL, 0, 0, 0, 0, 0, NULL) == 1
+            && SInfo.stat_timestart != -1,
+            "B's loop callback did not reach B's progress");
       optB->callbacks_fun->linkfailed.fun(optB->callbacks_fun->linkfailed.carg, optB,
                                           "example.com", "/a.html", -2, "Connect Error");
       linkFailedAppend(msg, sizeof(msg));
-      r[n].ok = msg[0] != '\0';
-      r[n++].what = "B's linkfailed callback did not reach B's end panel";
+      check(msg[0] != '\0',
+            "B's linkfailed callback did not reach B's end panel");
       linkFailedReset();
       optB->callbacks_fun->end.fun(optB->callbacks_fun->end.carg, optB);
-      r[n].ok = termine != 0;
-      r[n++].what = "B's end callback did not end B";
+      check(termine != 0,
+            "B's end callback did not end B");
       termine = 0;
-      optB->callbacks_fun->uninit.fun(optB->callbacks_fun->uninit.carg);
-      r[n].ok = WhttOptGuard().live() == NULL && WhttMirrorFinishCount() == finishes + 1;
-      r[n++].what = "B's uninit did not end B";
-      r[n].ok = WhttMirrorEnd(genB, 1) && termine && HTTRACK_result == 1;
-      r[n++].what = "B's end did not write its termine and result";
+      /* While another thread holds WHTT_LOCK, B's uninit must not decide anything. */
+      WHTT_LOCK();
+      uninitB = CreateThread(NULL, 0, selftestUninit, optB, 0, NULL);
+      if (uninitB != NULL)
+        WaitForSingleObject(uninitB, SELFTEST_PROMPT_MS);
+      check(uninitB != NULL && WhttMirrorFinishCount() == finishes,
+            "B's uninit checked its mirror without WHTT_LOCK");
+      WHTT_UNLOCK();
+      if (uninitB != NULL) {
+        WaitForSingleObject(uninitB, INFINITE);
+        CloseHandle(uninitB);
+      }
+      check(WhttOptGuard().live() == NULL && WhttMirrorFinishCount() == finishes + 1,
+            "B's uninit did not end B");
+      check(WhttMirrorEnd(genB, 1) && termine && HTTRACK_result == 1,
+            "B's end did not write its termine and result");
 
       /* A crash skips the uninit callback, so abandoning the option set drops its claim. */
       WhttOptSetEngineRunning(TRUE);
       WhttOptAbandon(optA);
-      r[n].ok = WhttOptGuard().live() != NULL;
+      abandoned = WhttOptGuard().live() != NULL;
       WhttOptAbandon(global_opt);
-      r[n].ok = r[n].ok && WhttOptGuard().live() == NULL;
-      r[n++].what = "abandoning an option set did not drop its claim, or dropped another's";
+      check(abandoned && WhttOptGuard().live() == NULL,
+            "abandoning an option set did not drop its claim, or dropped another's");
+
+      check(WhttEndPanelFor(HTTRACK_NO_RESULT, HTS_DEFAULT) == WHTT_END_NO_RESULT
+            && WhttEndPanelFor(HTTRACK_NO_RESULT, HTS_FALSE) == WHTT_END_NO_RESULT,
+            "a mirror whose result never came did not get its own end panel");
+      check(WhttEndPanelFor(0, HTS_TRUE) == WHTT_END_FINISHED
+            && WhttEndPanelFor(0, HTS_DEFAULT) == WHTT_END_FINISHED
+            && WhttEndPanelFor(0, HTS_FALSE) == WHTT_END_STOPPED
+            && WhttEndPanelFor(1, HTS_TRUE) == WHTT_END_ERROR
+            && WhttEndPanelFor(-100, HTS_TRUE) == WHTT_END_ERROR
+            && WhttEndPanelFor(HTTRACK_NO_THREAD, HTS_TRUE) == WHTT_END_ERROR,
+            "the end panel for a finished, stopped or failed mirror changed");
 
       for(int k = 0 ; k < n ; k++) {
         if (!r[k].ok) {
@@ -2833,8 +2882,8 @@ BOOL CWinHTTrackApp::InitInstance()
       WhttOptDestroy();
       termine = 0;
       HTTRACK_result = 0;
-      if (nchecks != 14) {
-        fprintf(stderr, "FATAL: stale mirror ran %d checks, expected 14\n", nchecks);
+      if (nchecks != 17) {
+        fprintf(stderr, "FATAL: stale mirror ran %d checks, expected 17\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }
