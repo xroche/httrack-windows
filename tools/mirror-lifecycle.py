@@ -955,7 +955,7 @@ def main():
     ap.add_argument("--resource-h", default=os.path.join("WinHTTrack", "resource.h"))
     ap.add_argument("--base-path", default=r"C:\lc-mirror")
     ap.add_argument("--ftp-root", default=r"C:\lc-ftp")
-    ap.add_argument("--only", default="skip,skip-few", help="comma-separated scenario names")
+    ap.add_argument("--only", default="", help="comma-separated scenario names")
     args = ap.parse_args()
     os.environ["WHTT_SKIP_TRACE"] = os.path.join(os.path.abspath(args.out), "skip-trace.txt")
 
