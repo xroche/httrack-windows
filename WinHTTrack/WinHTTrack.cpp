@@ -2635,6 +2635,231 @@ BOOL CWinHTTrackApp::InitInstance()
       }
       printf("session end ok on %d checks\n", nchecks);
     }
+    /* No mirror runs under --selftest, so stage each state a free of global_opt meets:
+       never run, still running, stopped, and crashed. */
+    {
+      static const DWORD prompt = 5000;   /* far below the waits a wrong gate would sit out */
+      int nchecks = 0;
+      DWORD t0;
+      BOOL freed;
+      LONG frees;
+
+      WhttOptDestroy();
+      WhttOptRecreate();
+      frees = WhttOptFreeCount();
+      t0 = GetTickCount();
+      freed = WhttOptRecreate(60000);
+      if (!freed || WhttOptFreeCount() != frees + 1 || global_opt == NULL
+          || GetTickCount() - t0 > prompt) {
+        fprintf(stderr, "FATAL: an option set no mirror ran on was kept or waited for\n");
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      WhttOptSetMainStarted();   /* is_ended stays 0, as in a mirror that never stops */
+      frees = WhttOptFreeCount();
+      if (WhttOptRecreate(SELFTEST_WAIT_MS) || WhttOptFreeCount() != frees
+          || global_opt == NULL) {
+        fprintf(stderr, "FATAL: an option set whose mirror still runs was freed\n");
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      WhttOptSetMainStarted();
+      global_opt->state.is_ended = 1;   /* what hts_main2() writes last */
+      frees = WhttOptFreeCount();
+      t0 = GetTickCount();
+      if (!WhttOptRecreate(60000) || WhttOptFreeCount() != frees + 1
+          || GetTickCount() - t0 > prompt) {
+        fprintf(stderr, "FATAL: an option set whose mirror stopped was kept or waited for\n");
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      WhttOptSetMainStarted();
+      global_opt->state.is_ended = 1;
+      WhttOptAbandon(global_opt);
+      frees = WhttOptFreeCount();
+      t0 = GetTickCount();
+      if (WhttOptRecreate(60000) || WhttOptFreeCount() != frees
+          || GetTickCount() - t0 > prompt) {
+        fprintf(stderr, "FATAL: a crashed mirror's option set was freed or waited for\n");
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      /* a late flag from the previous mirror's thread names an option set already gone */
+      {
+        httrackp *const stale = hts_create_opt();
+        WhttOptSetMainStarted();
+        global_opt->state.is_ended = 1;
+        WhttOptAbandon(stale);
+        frees = WhttOptFreeCount();
+        if (!WhttOptRecreate(60000) || WhttOptFreeCount() != frees + 1) {
+          fprintf(stderr, "FATAL: abandoning another option set leaked this one\n");
+          fflush(stderr);
+          ExitProcess(3);
+        } else
+          nchecks++;
+        hts_free_opt(stale);
+      }
+
+      /* a leak must not carry over to the next option set */
+      frees = WhttOptFreeCount();
+      t0 = GetTickCount();
+      if (!WhttOptRecreate(60000) || WhttOptFreeCount() != frees + 1
+          || GetTickCount() - t0 > prompt) {
+        fprintf(stderr, "FATAL: a leaked option set's flags reached its replacement\n");
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      WhttOptSetMainStarted();
+      frees = WhttOptFreeCount();
+      if (WhttOptDestroy(0) || WhttOptFreeCount() != frees || global_opt != NULL) {
+        fprintf(stderr, "FATAL: the last free let go of a running mirror's option set\n");
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      if (nchecks != 7) {
+        fprintf(stderr, "FATAL: option set free ran %d checks, expected 7\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("option set free ok on %d checks\n", nchecks);
+    }
+    /* The engine fires linkfailed only on a real network failure, so call the hook. */
+    {
+      httrackp *const opt = hts_create_opt();
+      static char longfil[3000];
+      char msg[1024];
+      int nchecks = 0;
+
+      WhttChainCallbacks(opt);
+      if (opt->callbacks_fun->linkfailed.fun != httrackengine_linkfailed) {
+        fprintf(stderr, "FATAL: the linkfailed hook is not installed\n");
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+      hts_free_opt(opt);
+
+      linkFailedReset();
+      strcpybuff(msg, "X");
+      linkFailedAppend(msg, sizeof(msg));
+      if (strcmp(msg, "X") != 0) {
+        fprintf(stderr, "FATAL: no failed link still added '%s'\n", msg);
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      httrackengine_linkfailed(NULL, NULL, "https://example.com", "/a.html", -2, "Connect Error");
+      linkFailedAppend(msg, sizeof(msg));
+      if (strstr(msg, "failed on the network: 1\n") == NULL
+          || strstr(msg, "https://example.com/a.html (Connect Error)") == NULL
+          || strstr(msg, "more") != NULL) {
+        fprintf(stderr, "FATAL: one failed link reads '%s'\n", msg);
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      for(int k = 1 ; k <= 6 ; k++) {
+        char fil[16];
+        sprintf(fil, "/b%d", k);
+        httrackengine_linkfailed(NULL, NULL, "example.com", fil, -4, "Time-out");
+      }
+      strcpybuff(msg, "X");
+      linkFailedAppend(msg, sizeof(msg));
+      /* the first five are listed, so /b4 is and /b5 is not */
+      if (strstr(msg, "failed on the network: 7\n") == NULL
+          || strstr(msg, "example.com/b4 (Time-out)") == NULL
+          || strstr(msg, "/b5") != NULL
+          || strstr(msg, "and 2 more") == NULL) {
+        fprintf(stderr, "FATAL: seven failed links read '%s'\n", msg);
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      /* a message with no room left keeps its text rather than aborting */
+      memset(msg, 'y', sizeof(msg) - 40);
+      msg[sizeof(msg) - 40] = '\0';
+      linkFailedAppend(msg, sizeof(msg));
+      if (strlen(msg) != sizeof(msg) - 40) {
+        fprintf(stderr, "FATAL: a full end message grew to %d bytes\n", (int) strlen(msg));
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      linkFailedReset();
+      memset(longfil, 'x', sizeof(longfil) - 1);
+      longfil[0] = '/';
+      /* an e-acute whose second byte is the first one past the 97-byte cut */
+      longfil[85] = '\xC3';
+      longfil[86] = '\xA9';
+      httrackengine_linkfailed(NULL, NULL, "example.com", longfil, -2, "Connect Error");
+      strcpybuff(msg, "X");
+      linkFailedAppend(msg, sizeof(msg));
+      if (strlen(msg) > 200 || strstr(msg, "xxx...") == NULL || strchr(msg, '\xC3') != NULL) {
+        fprintf(stderr, "FATAL: a long failed link was not cut on a character boundary, %d bytes\n", (int) strlen(msg));
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      /* the engine reports the FTP transfer a Stop cut as failed */
+      {
+        httrackp *const live = hts_create_opt();
+        BOOL listed, after_stop;
+
+        linkFailedReset();
+        strcpybuff(msg, "X");
+        httrackengine_linkfailed(NULL, live, "ftp://127.0.0.1", "/c.bin", -1, "");
+        linkFailedAppend(msg, sizeof(msg));
+        listed = strstr(msg, "ftp://127.0.0.1/c.bin") != NULL;
+        linkFailedReset();
+        strcpybuff(msg, "X");
+        (void) hts_request_stop(live, 1);
+        httrackengine_linkfailed(NULL, live, "ftp://127.0.0.1", "/c.bin", -1, "");
+        linkFailedAppend(msg, sizeof(msg));
+        after_stop = strcmp(msg, "X") != 0;
+        hts_free_opt(live);
+        if (!listed || after_stop) {
+          fprintf(stderr, "FATAL: a stopped transfer: listed before the stop %d, after it %d\n",
+                  (int) listed, (int) after_stop);
+          fflush(stderr);
+          ExitProcess(3);
+        } else
+          nchecks++;
+      }
+
+      linkFailedReset();
+      strcpybuff(msg, "X");
+      linkFailedAppend(msg, sizeof(msg));
+      if (strcmp(msg, "X") != 0) {
+        fprintf(stderr, "FATAL: a reset kept failed links\n");
+        fflush(stderr);
+        ExitProcess(3);
+      } else
+        nchecks++;
+
+      if (nchecks != 8) {
+        fprintf(stderr, "FATAL: failed links ran %d checks, expected 8\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("failed links ok on %d checks\n", nchecks);
+    }
     /* No mirror runs under --selftest, so the verdict mapping is pinned here. */
     {
       static const struct { hts_tristate completed; BOOL want; } verdicts[] = {

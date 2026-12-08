@@ -148,10 +148,18 @@ httrackp *global_opt = NULL;
 /* global_opt's lifetime and the engine's claim on it. */
 static CRITICAL_SECTION WhttOptLock;
 static BOOL WhttOptEngineRunning = FALSE;
+/* hts_wait_stopped() never returns TRUE for an option set no mirror ran on. */
+static BOOL WhttOptMainStarted = FALSE;
+/* Its mirror crashed or outlived the wait, so a free must not wait again. */
+static BOOL WhttOptAbandoned = FALSE;
+/* Serializes the frees, which wait outside WhttOptLock. */
+static CRITICAL_SECTION WhttOptReleaseLock;
+static LONG WhttOptFrees = 0;   /* under WhttOptLock */
 
 // see Shell.h
 void WhttOptInit() {
   InitializeCriticalSection(&WhttOptLock);
+  InitializeCriticalSection(&WhttOptReleaseLock);
 }
 
 // see Shell.h
@@ -187,26 +195,65 @@ void WhttOptSetEngineRunning(BOOL running) {
 }
 
 // see Shell.h
-void WhttOptRecreate() {
+void WhttOptSetMainStarted() {
   EnterCriticalSection(&WhttOptLock);
-  WhttOptEngineRunning = FALSE;
-  if (global_opt != NULL) {
-    hts_free_opt(global_opt);
-    global_opt = NULL;
-  }
-  global_opt = hts_create_opt();
+  WhttOptMainStarted = TRUE;
   LeaveCriticalSection(&WhttOptLock);
 }
 
 // see Shell.h
-void WhttOptDestroy() {
+void WhttOptAbandon(const httrackp *opt) {
+  EnterCriticalSection(&WhttOptLock);
+  if (opt == global_opt)
+    WhttOptAbandoned = TRUE;
+  LeaveCriticalSection(&WhttOptLock);
+}
+
+/* Free global_opt once its mirror has stopped, then replace it when RECREATE is set. The
+   wait runs outside WhttOptLock, because the engine's uninit callback takes it. */
+static BOOL WhttOptRelease(BOOL recreate, int waitMs) {
+  httrackp *opt;
+  BOOL started, abandoned, stopped;
+
+  EnterCriticalSection(&WhttOptReleaseLock);
+  EnterCriticalSection(&WhttOptLock);
+  opt = global_opt;
+  started = WhttOptMainStarted;
+  abandoned = WhttOptAbandoned;
+  LeaveCriticalSection(&WhttOptLock);
+  stopped = opt == NULL || !started || (!abandoned && hts_wait_stopped(opt, waitMs));
   EnterCriticalSection(&WhttOptLock);
   WhttOptEngineRunning = FALSE;
-  if (global_opt != NULL) {
-    hts_free_opt(global_opt);
-    global_opt = NULL;
+  WhttOptMainStarted = FALSE;
+  WhttOptAbandoned = FALSE;
+  if (opt != NULL && stopped) {
+    hts_free_opt(opt);
+    WhttOptFrees++;
   }
+  global_opt = recreate ? hts_create_opt() : NULL;
   LeaveCriticalSection(&WhttOptLock);
+  LeaveCriticalSection(&WhttOptReleaseLock);
+  return stopped;
+}
+
+// see Shell.h
+BOOL WhttOptRecreate(int waitMs) {
+  return WhttOptRelease(TRUE, waitMs);
+}
+
+// see Shell.h
+BOOL WhttOptDestroy(int waitMs) {
+  return WhttOptRelease(FALSE, waitMs);
+}
+
+// see Shell.h
+LONG WhttOptFreeCount() {
+  LONG n;
+
+  EnterCriticalSection(&WhttOptLock);
+  n = WhttOptFrees;
+  LeaveCriticalSection(&WhttOptLock);
+  return n;
 }
 
 // Fonctionnement des THREADS:
@@ -1145,6 +1192,68 @@ int  httrackengine_end(t_hts_callbackarg *carg, httrackp *opt) {     // appelé 
   WHTT_UNLOCK();
   return 1;
 }
+/* The end panel lists this many failed links, each cut to LINKFAILED_ENTRY_MAX bytes. */
+#define LINKFAILED_SHOWN 5
+#define LINKFAILED_ENTRY_MAX 100
+static CString linkFailedList;
+static int linkFailedCount = 0;
+
+// see Shell.h
+void __cdecl httrackengine_linkfailed(t_hts_callbackarg *carg, httrackp *opt,
+                                      const char *adr, const char *fil,
+                                      int statuscode, const char *msg) {
+  /* a transfer cut by Stop or an exit is not a network failure */
+  if (hts_stop_requested(opt))
+    return;
+  WHTT_LOCK();
+  if (linkFailedCount < INT_MAX)
+    linkFailedCount++;
+  if (linkFailedCount <= LINKFAILED_SHOWN) {
+    CString entry;
+
+    entry.Format("%s%s (%s)", adr != NULL ? adr : "", fil != NULL ? fil : "",
+                 msg != NULL ? msg : "");
+    if (entry.GetLength() > LINKFAILED_ENTRY_MAX) {
+      int cut = LINKFAILED_ENTRY_MAX - 3;
+      /* never split a UTF-8 character, whose tail bytes are 10xxxxxx */
+      for (int k = 0; k < 3 && ((unsigned char) entry[cut] & 0xC0) == 0x80; k++)
+        cut--;
+      entry = entry.Left(cut) + "...";
+    }
+    linkFailedList += "\n  " + entry;
+  }
+  WHTT_UNLOCK();
+}
+
+// see Shell.h
+void linkFailedReset() {
+  WHTT_LOCK();
+  linkFailedList.Empty();
+  linkFailedCount = 0;
+  WHTT_UNLOCK();
+}
+
+// see Shell.h
+void linkFailedAppend(char *msg, size_t size) {
+  CString section;
+
+  WHTT_LOCK();
+  if (linkFailedCount > 0) {
+    /* English only until the engine catalogs carry these strings */
+    section.Format("\n\nLinks that failed on the network: %d", linkFailedCount);
+    section += linkFailedList;
+    if (linkFailedCount > LINKFAILED_SHOWN)
+      section.AppendFormat("\n  and %d more, see the log file.",
+                           linkFailedCount - LINKFAILED_SHOWN);
+  }
+  WHTT_UNLOCK();
+  if (!section.IsEmpty() && (size_t) section.GetLength() < size - strlen(msg)) {
+    const char *const add = section;
+
+    strlcatbuff(msg, add, size);
+  }
+}
+
 int __cdecl httrackengine_htmlpreprocess(t_hts_callbackarg *carg, httrackp *opt, char** html,int* len,const char* url_address,const char* url_file) {
   ATLTRACE(__FUNCTION__ " : preprocessing %s%s (%d bytes)\r\n", url_address, url_file, *len);
   return 1;
@@ -1363,6 +1472,9 @@ int __cdecl httrackengine_loop(t_hts_callbackarg *carg, httrackp *opt,
   LLint stat_bytes=-1;
   LLint stat_bytes_recv=-1;
   int irate=-1;
+  hts_mirror_stats copy;
+  /* opt's own counters, where the HTS_STAT that stats points at is shared by the process */
+  const BOOL haveCopy = stats != NULL && opt != NULL && HTS_GET_STATS_COPY(opt, &copy) == 1;
 
   /* Mutex */
   WHTT_LOCK();
@@ -1371,18 +1483,18 @@ int __cdecl httrackengine_loop(t_hts_callbackarg *carg, httrackp *opt,
   if (SetThreadExecutionState_ != NULL)
     SetThreadExecutionState_(ES_SYSTEM_REQUIRED);
 
-  if (stats) {
-    stat_written=stats->stat_files;
-    stat_updated=stats->stat_updated_files;
-    stat_errors=stats->stat_errors;
-    stat_warnings=stats->stat_warnings;
-    stat_infos=stats->stat_infos;
-    nbk=stats->nbk;
-    stat_nsocket=stats->stat_nsocket;
-    irate=(int)stats->rate;
-    nb=stats->nb;
-    stat_bytes=stats->nb;
-    stat_bytes_recv=stats->HTS_TOTAL_RECV;
+  if (haveCopy) {
+    stat_written=copy.stat.stat_files;
+    stat_updated=copy.stat.stat_updated_files;
+    stat_errors=copy.stat.stat_errors;
+    stat_warnings=copy.stat.stat_warnings;
+    stat_infos=copy.stat.stat_infos;
+    nbk=copy.stat.nbk;
+    stat_nsocket=copy.stat.stat_nsocket;
+    irate=(int)copy.stat.rate;
+    nb=copy.stat.nb;
+    stat_bytes=copy.stat.nb;
+    stat_bytes_recv=copy.stat.HTS_TOTAL_RECV;
   }
   
 #if !SHELL_MULTITHREAD
@@ -1898,10 +2010,32 @@ static void freeEngineArgv(char** argv) {
   }
 }
 
+// see Shell.h
+void WhttChainCallbacks(httrackp *opt) {
+  CHAIN_FUNCTION(opt, init, httrackengine_init, NULL);
+  CHAIN_FUNCTION(opt, uninit, httrackengine_uninit, NULL);
+  CHAIN_FUNCTION(opt, start, httrackengine_start, NULL);
+  CHAIN_FUNCTION(opt, end, httrackengine_end, NULL);
+  CHAIN_FUNCTION(opt, chopt, httrackengine_chopt, NULL);
+  CHAIN_FUNCTION(opt, preprocess, httrackengine_htmlpreprocess, NULL);
+  CHAIN_FUNCTION(opt, postprocess, httrackengine_htmlpostprocess, NULL);
+  CHAIN_FUNCTION(opt, check_html, httrackengine_htmlcheck, NULL);
+  CHAIN_FUNCTION(opt, query2, httrackengine_query2, NULL);
+  CHAIN_FUNCTION(opt, query3, httrackengine_query3, NULL);
+  CHAIN_FUNCTION(opt, loop, httrackengine_loop, NULL);
+  CHAIN_FUNCTION(opt, check_link, httrackengine_check, NULL);
+  CHAIN_FUNCTION(opt, check_mime, httrackengine_check_mime, NULL);
+  CHAIN_FUNCTION(opt, pause, httrackengine_pause, NULL);
+  CHAIN_FUNCTION(opt, filesave, httrackengine_filesave, NULL);
+  CHAIN_FUNCTION(opt, filesave2, httrackengine_filesave2, NULL);
+  CHAIN_FUNCTION(opt, linkfailed, httrackengine_linkfailed, NULL);
+}
+
 void __cdecl RunBackRobot(void* al_p) {
   int argc;
   char** argv;
   HANDLE resultsReady;
+  httrackp *volatile opt = NULL;   /* read after __except */
 
   /* Both spins are bounded only by 'termine', which no writer sets this early: keep the operator honest. */
   while ((!inprogress) && (!termine)) Sleep(10);
@@ -1923,26 +2057,13 @@ void __cdecl RunBackRobot(void* al_p) {
       /* The new window already takes clicks, so free, clear and create must be one step.
          This thread is the only writer, so the reads below need no guard. */
       WhttOptRecreate();
-      assert(global_opt->size_httrackp >= sizeof(httrackp));
+      opt = global_opt;
+      assert(opt->size_httrackp >= sizeof(httrackp));
 
-      CHAIN_FUNCTION(global_opt, init, httrackengine_init, NULL);
-      CHAIN_FUNCTION(global_opt, uninit, httrackengine_uninit, NULL);
-      CHAIN_FUNCTION(global_opt, start, httrackengine_start, NULL);
-      CHAIN_FUNCTION(global_opt, end, httrackengine_end, NULL);
-      CHAIN_FUNCTION(global_opt, chopt, httrackengine_chopt, NULL);
-      CHAIN_FUNCTION(global_opt, preprocess, httrackengine_htmlpreprocess, NULL);
-      CHAIN_FUNCTION(global_opt, postprocess, httrackengine_htmlpostprocess, NULL);
-      CHAIN_FUNCTION(global_opt, check_html, httrackengine_htmlcheck, NULL);
-      CHAIN_FUNCTION(global_opt, query2, httrackengine_query2, NULL);
-      CHAIN_FUNCTION(global_opt, query3, httrackengine_query3, NULL);
-      CHAIN_FUNCTION(global_opt, loop, httrackengine_loop, NULL);
-      CHAIN_FUNCTION(global_opt, check_link, httrackengine_check, NULL);
-      CHAIN_FUNCTION(global_opt, check_mime, httrackengine_check_mime, NULL);
-      CHAIN_FUNCTION(global_opt, pause, httrackengine_pause, NULL);
-      CHAIN_FUNCTION(global_opt, filesave, httrackengine_filesave, NULL);
-      CHAIN_FUNCTION(global_opt, filesave2, httrackengine_filesave2, NULL);
+      WhttChainCallbacks(opt);
+      WhttOptSetMainStarted();
       
-			HTTRACK_result = hts_main2(argc, argv, global_opt);
+			HTTRACK_result = hts_main2(argc, argv, opt);
     }
 #ifndef _DEBUG
     __except(ExcFilter_(GetExceptionCode(), GetExceptionInformation()))
@@ -1954,11 +2075,11 @@ void __cdecl RunBackRobot(void* al_p) {
     WHTT_LOCK();
     termine=1;
     WHTT_UNLOCK();
-    /* hts_main2() has returned, so the results are final. Raise it before the call below,
-       which waits for the thread that runs lance(), or the two wait for each other. */
+    /* A crash never marks the mirror ended, so the next free must not wait for it. */
+    if (opt != NULL && HTTRACK_result == -100)
+      WhttOptAbandon(opt);
+    /* Last use of opt and of engine state: the next mirror may free opt once this is raised. */
     SetEvent(resultsReady);
-    htsthread_wait_n(1);
-    hts_uninit();
 
     freeEngineArgv(argv);
 }
@@ -2500,6 +2621,7 @@ void lance(void) {
     //
 #if SHELL_MULTITHREAD
     Robot_params al;
+    linkFailedReset();   // no engine thread runs yet
     al.argc=argc;
     al.argv=argv;
     /* One per mirror, so a thread that outlived its bounded wait cannot raise the next
@@ -2600,6 +2722,7 @@ void lance(void) {
       //AfxMessageBox("The mirror is finished.\nClic OK to quit WinHTTrack.\nSee log file(s) if necessary to ensure that everything is OK.\n\nThanks for using WinHTTrack!",MB_OK+MB_ICONINFORMATION);
       //        ShellExecute(0,"open",,"","",);
     }
+    linkFailedAppend(end_mirror_msg, sizeof(end_mirror_msg));
 #if USE_RAS
     // erreur ras
     if (connected == -1)

@@ -238,12 +238,42 @@ private:
 /* Open or close the engine's claim, from its own init and uninit callbacks. */
 void WhttOptSetEngineRunning(BOOL running);
 
-/* Free global_opt, create its replacement and drop the engine's claim, all under the
-   guard's lock. */
-void WhttOptRecreate();
+/* How long a free waits for the mirror on global_opt to stop. Past it the option set is
+   leaked rather than freed under an engine thread. */
+#define WHTT_OPT_STOP_WAIT_MS 30000
 
-/* Free global_opt for the last time, when the application goes away. */
-void WhttOptDestroy();
+/* Mark global_opt as handed to hts_main2(), so a free waits for that mirror to stop. */
+void WhttOptSetMainStarted();
+
+/* OPT's mirror crashed, so the next free leaks it at once. A no-op once OPT is no longer
+   global_opt. */
+void WhttOptAbandon(const httrackp *opt);
+
+/* Free global_opt, create its replacement and drop the engine's claim. Returns FALSE when
+   the old mirror did not stop within WAITMS, so its option set was leaked. */
+BOOL WhttOptRecreate(int waitMs = WHTT_OPT_STOP_WAIT_MS);
+
+/* Free global_opt for the last time, when the application goes away. Returns as
+   WhttOptRecreate() does. */
+BOOL WhttOptDestroy(int waitMs = WHTT_OPT_STOP_WAIT_MS);
+
+/* How many option sets the two calls above have freed. Exposed for --selftest. */
+LONG WhttOptFreeCount();
+
+/* Hook every engine callback the GUI uses on OPT. Exposed for --selftest. */
+void WhttChainCallbacks(httrackp *opt);
+
+/* The engine's linkfailed hook: it records one link whose transfer failed. */
+void __cdecl httrackengine_linkfailed(t_hts_callbackarg *carg, httrackp *opt,
+                                      const char *adr, const char *fil,
+                                      int statuscode, const char *msg);
+
+/* Forget the failed links, before a mirror starts. */
+void linkFailedReset();
+
+/* Append the failed links to MSG, whose capacity is SIZE, or nothing when none failed
+   or the list does not fit. Exposed for --selftest. */
+void linkFailedAppend(char *msg, size_t size);
 
 /* Initialize the guard's lock, before any window exists. */
 void WhttOptInit();

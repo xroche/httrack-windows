@@ -143,7 +143,15 @@ BOOL Cinfoend::OnInitDialog()
     //SetDlgItemTextCP(this, IDOK,LANG_OK);
   }
 
-  int error = HTS_STAT.stat_errors;
+  int error = 0;
+  {
+    hts_mirror_stats stats;
+    WhttOptGuard guard;
+    httrackp *const opt = guard.optIfAny();
+
+    if (opt != NULL && HTS_GET_STATS_COPY(opt, &stats) == 1)
+      error = stats.stat.stat_errors;
+  }
   if (error) {
     SetDlgItemTextCP(this, IDlog,LANG_O14);
     tm=SetTimer(WM_TIMER,250,NULL);
