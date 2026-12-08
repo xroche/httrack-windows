@@ -2835,7 +2835,7 @@ BOOL CWinHTTrackApp::InitInstance()
       termine = 0;
       /* While another thread holds WHTT_LOCK, B's uninit must not decide anything. */
       WHTT_LOCK();
-      uninitB = CreateThread(NULL, 0, selftestUninit, optB, 0, NULL);
+      uninitB = ::CreateThread(NULL, 0, selftestUninit, optB, 0, NULL);
       if (uninitB != NULL)
         WaitForSingleObject(uninitB, SELFTEST_PROMPT_MS);
       check(uninitB != NULL && WhttMirrorFinishCount() == finishes,
