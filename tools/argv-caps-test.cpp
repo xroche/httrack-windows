@@ -19,7 +19,7 @@ CString mimePairArgument(CString ext, CString mime);
 
 /* The engine's verdict, stubbed: the Windows --selftest asks the real one. This records
    the question so main() can check each field asks about its own option. */
-static BOOL stubAnswer = FALSE;
+static BOOL stubAnswer = TRUE;   /* yes, so only the GUI's own checks refuse here */
 static int stubCalls = 0;
 static CString stubOption, stubValue;
 

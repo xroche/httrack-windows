@@ -224,7 +224,7 @@ int argvCapsCheckCases(CString *err, int *nskipped) {
       { isFooterArgument, "footer", HTS_DEFAULT_FOOTER, 1, TRUE },
       { isFooterArgument, "footer", HTS_NOPARAM, 1, TRUE },   /* asks for no footer at all */
       { isFooterArgument, "footer", "", 1, FALSE },
-      { isFooterArgument, "footer", "--<!-- x -->", 1, FALSE },  /* an older engine would run it */
+      { isFooterArgument, "footer", "--<!-- x -->", 1, FALSE },
       { isFooterArgument, "footer", "\"<!-- x -->\"", 1, TRUE },   /* a quote is footer text, so it must pass */
       /* padding is the user's own text, so optionValue() must not trim it away */
       { isFooterArgument, "footer", " <!-- x --> ", 1, TRUE },
@@ -307,7 +307,7 @@ int argvCapsCheckCases(CString *err, int *nskipped) {
       { "php", "", "php=" },
       { "", "", "" },
       { " ", "\t", "" },
-      { "--clean", "", "" },   /* an older engine would run it */
+      { "--x", "", "" },
       { "php", "x\n--clean", "" },
       { "p\thp", "x/y", "" },
       { NULL, NULL, NULL }

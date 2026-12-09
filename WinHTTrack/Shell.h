@@ -537,8 +537,7 @@ BOOL fitsEngineArgument(const CString &value, size_t maxBytes);
    and a value starting with -- or -# past its blanks is refused as isOptionValue() does. */
 BOOL isEngineArgument(const CString &value, size_t maxBytes);
 /* May VALUE follow OPTION on the command line? It must fit MAXBYTES, must not start with
-   -- or -# (an older engine runs such a word even as a value), and a value starting with
-   '-' must be one engineTakesValue() accepts. */
+   -- or -#, and a value starting with '-' must be one engineTakesValue() accepts. */
 BOOL isOptionValue(const char *option, const CString &value, size_t maxBytes);
 /* The --assume value for one MIMEDefs pair, each half trimmed, or empty to send none. */
 CString mimePairArgument(CString ext, CString mime);

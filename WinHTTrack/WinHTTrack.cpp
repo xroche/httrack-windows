@@ -1793,7 +1793,7 @@ BOOL CWinHTTrackApp::InitInstance()
         /* dropped to the default naming, and the only outcome that warns: empty, an option
            word, a word an older engine runs, over the cap */
         { BUILD_STRUCTURE_USERDEF, "", 1, "", "", BuildStructureBadTemplate },
-        { BUILD_STRUCTURE_USERDEF, "-x", 1, "", "", BuildStructureBadTemplate },
+        { BUILD_STRUCTURE_USERDEF, "-%h%p", 1, "", "", BuildStructureBadTemplate },   /* -F would take it */
         { BUILD_STRUCTURE_USERDEF, "-#c", 1, "", "", BuildStructureBadTemplate },
         { BUILD_STRUCTURE_USERDEF, "x", BUILDSTRING_MAXSIZE, "", "", BuildStructureBadTemplate },
         /* '*' stands for the value the row builds, one byte under the engine's cap */

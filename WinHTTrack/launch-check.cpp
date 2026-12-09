@@ -130,7 +130,7 @@ int launchCheckCases(CString *err) {
     { "-%l", "-en-us", TRUE },
     { "-%l", "-q", FALSE },
     { "-N", "-files/%n.%t", TRUE },
-    { "-N", "-%h%p", FALSE },   /* -%h is an option */
+    { "-N", "-%h%p", FALSE },
     { "-N", "-x", FALSE },
     { NULL, NULL, FALSE }
   };
