@@ -609,12 +609,12 @@ void CShellApp::OptPannel() {
 
 
 #define ADD_MIME_IN_COPT(A) do { \
-  if(strlen(maintab->m_option11.m_ext##A)+strlen(maintab->m_option11.m_mime##A)) { \
-  ShellOptions->buff_MIME += "--assume\n"; \
-  ShellOptions->buff_MIME += maintab->m_option11.m_ext##A; \
-  ShellOptions->buff_MIME += "="; \
-  ShellOptions->buff_MIME += maintab->m_option11.m_mime##A; \
-  ShellOptions->buff_MIME += "\n"; \
+  const CString pair = mimePairArgument(maintab->m_option11.m_ext##A, \
+                                        maintab->m_option11.m_mime##A); \
+  if (!pair.IsEmpty()) { \
+    ShellOptions->buff_MIME += "--assume\n"; \
+    ShellOptions->buff_MIME += pair; \
+    ShellOptions->buff_MIME += "\n"; \
   } \
 } while(0)
   
@@ -818,7 +818,7 @@ void compute_options() {
                                ShellOptions->build, ShellOptions->buildstring)
       == BuildStructureBadTemplate) {
     AfxMessageBox("The user-defined build structure was not used: it is empty, too long, or "
-                  "starts with a dash.\nThe mirror will use the default naming.",
+                  "reads as a command-line option.\nThe mirror will use the default naming.",
                   MB_OK | MB_ICONWARNING);
   }
   
@@ -2352,7 +2352,7 @@ BOOL SetDlgItemDefaultCue(CWnd *wnd, int nIDDlgItem, double value) {
 
 // see Shell.h
 BOOL isBuildStringArgument(const CString &value) {
-  return isEngineArgument(value, BUILDSTRING_MAXSIZE);
+  return isOptionValue("-N", value, BUILDSTRING_MAXSIZE);
 }
 
 // see Shell.h

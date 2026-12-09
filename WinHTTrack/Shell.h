@@ -506,8 +506,8 @@ extern char end_mirror_title[256];
 /* -N's format cap in the engine, exclusive. */
 #define BUILDSTRING_MAXSIZE HTS_USERDEF_MAXSIZE
 
-/* TRUE if VALUE may be handed to the option each one names: short enough once converted,
-   and not opening with a dash. Exposed for --selftest. */
+/* TRUE if VALUE may be handed to the option each one names: see isOptionValue().
+   Exposed for --selftest. */
 BOOL isUserAgentArgument(const CString &value);
 BOOL isFooterArgument(const CString &value);
 BOOL isLangIsoArgument(const CString &value);
@@ -533,8 +533,18 @@ CString optionValue(const CString &text, BOOL (*fits)(const CString &));
    argv will carry. A value restored from a profile never met the dialog, so it is checked
    here instead, against the cap of the option carrying it. */
 BOOL fitsEngineArgument(const CString &value, size_t maxBytes);
-/* Same, except a leading dash reads as the argument being missing, which aborts the mirror. */
+/* Same, except a leading dash reads as the argument being missing, which aborts the mirror,
+   and a value starting with -- or -# past its spaces is refused as isOptionValue() does. */
 BOOL isEngineArgument(const CString &value, size_t maxBytes);
+/* May VALUE follow OPTION on the command line? It must fit MAXBYTES, must not start with
+   -- or -# (an older engine runs such a word even as a value), and a value starting with
+   '-' must be one engineTakesValue() accepts. */
+BOOL isOptionValue(const char *option, const CString &value, size_t maxBytes);
+/* The --assume value for one MIMEDefs pair, each half trimmed, or empty to send none. */
+CString mimePairArgument(CString ext, CString mime);
+/* Does the engine's command line take OPTION followed by VALUE? Asks hts_check_argv(), so
+   a '-' value passes unless the engine reads it as an option of its own. */
+BOOL engineTakesValue(const char *option, const CString &value);
 
 /* Runs the option-value cap cases, returning the number of checks or 0 with *ERR naming
    the disagreement. *NSKIPPED counts the accented case, which needs a legacy ANSI

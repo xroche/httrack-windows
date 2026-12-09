@@ -65,6 +65,19 @@ BOOL launchTokenRefused(const CString &field, CString *token) {
 }
 
 // see Shell.h
+BOOL engineTakesValue(const char *option, const CString &value) {
+  char *utf8 = strdupt_utf8(value);          // the bytes argv will carry; freet() nulls it
+  char *words[] = { (char *) "winhttrack", (char *) option, utf8 };
+  BOOL taken;
+
+  if (utf8 == NULL)
+    return FALSE;
+  taken = hts_check_argv(3, words, NULL) == HTS_LIVE_OK;
+  freet(utf8);
+  return taken;
+}
+
+// see Shell.h
 int launchCheckCases(CString *err) {
   static const struct { const char *field; const char *refused; } cases[] = {
     { "https://www.example.com/", NULL },
@@ -103,6 +116,30 @@ int launchCheckCases(CString *err) {
       snprintf(msg, sizeof(msg), "launch check of '%s' refused '%s', expected '%s'",
                cases[k].field, refused ? (LPCSTR) token : "(nothing)",
                cases[k].refused != NULL ? cases[k].refused : "(nothing)");
+      *err = msg;
+      return 0;
+    }
+    nchecks++;
+  }
+  /* A '-' value goes through unless the engine reads it as an option (#1425). */
+  static const struct { const char *option; const char *value; BOOL taken; } values[] = {
+    { "-F", "-O/etc", TRUE },
+    { "-F", "-x", FALSE },
+    { "-%F", "-abc", TRUE },
+    { "-%R", "-ref", TRUE },
+    { "-%l", "-en-us", TRUE },
+    { "-%l", "-q", FALSE },
+    { "-N", "-files/%n.%t", TRUE },
+    { "-N", "-%h%p", FALSE },   /* -%h is an option */
+    { "-N", "-x", FALSE },
+    { NULL, NULL, FALSE }
+  };
+  for(int k = 0 ; values[k].option != NULL ; k++) {
+    if (engineTakesValue(values[k].option, values[k].value) != values[k].taken) {
+      char msg[256];
+
+      snprintf(msg, sizeof(msg), "the engine %s '%s %s', expected the opposite",
+               values[k].taken ? "refused" : "took", values[k].option, values[k].value);
       *err = msg;
       return 0;
     }
