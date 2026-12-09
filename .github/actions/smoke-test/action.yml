@@ -323,7 +323,7 @@ runs:
         }
         # A value the engine refuses aborts the mirror. The caps count UTF-8 bytes, so the
         # accented case is the one that matters; it names itself when the codepage skips it.
-        if ("$so" -notmatch 'argv caps ok on 59 checks(?! \(accented)') {
+        if ("$so" -notmatch 'argv caps ok on 67 checks(?! \(accented)') {
           throw "selftest did not check the option-value caps against an accented value"
         }
         # The box sends its kind words as typed. One the engine does not know is read as a
@@ -348,7 +348,7 @@ runs:
           throw "selftest did not check the engine DLL size check"
         }
         # A quoted URL or rule aborts the mirror, so the launch names it first.
-        if ("$so" -notmatch 'launch check ok on 19 checks') {
+        if ("$so" -notmatch 'launch check ok on 28 checks') {
           throw "selftest did not check the words a mirror launch refuses"
         }
         # A rule the splitter mangles reaches the engine as --host-alias "" and aborts the
@@ -393,7 +393,7 @@ runs:
         # The entry count is the .rc's and the catalog's, so it is pinned alongside the rows.
         # Every catalog is counted, and the number of them is the engine's, so that one is
         # held against the roster the language list printed above.
-        if ("$so" -notmatch "build structure ok on 26 checks and 15 combo entries in $nlangs languages(?! \(accented)") {
+        if ("$so" -notmatch "build structure ok on 28 checks and 15 combo entries in $nlangs languages(?! \(accented)") {
           throw "selftest did not check the Build tab's naming structure in every language"
         }
         # The grammar lives in the engine, so a change there has to land here, not in a mirror.

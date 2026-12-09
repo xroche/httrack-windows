@@ -1115,8 +1115,8 @@ BOOL CWinHTTrackApp::InitInstance()
         fflush(stderr);
         ExitProcess(3);
       }
-      if (nchecks != 19) {
-        fprintf(stderr, "FATAL: launch check ran %d checks, expected 19\n", nchecks);
+      if (nchecks != 28) {
+        fprintf(stderr, "FATAL: launch check ran %d checks, expected 28\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }
@@ -1788,9 +1788,13 @@ BOOL CWinHTTrackApp::InitInstance()
         /* two tokens, unquoted: pasted into one, a '/' makes the engine read it as a URL */
         { BUILD_STRUCTURE_USERDEF, "%h%p/%n%q.%t", 1, "", "-N|%h%p/%n%q.%t", BuildStructureUserDefined },
         { BUILD_STRUCTURE_USERDEF, "%n%q.%t", 1, "", "-N|%n%q.%t", BuildStructureUserDefined },
-        /* dropped to the default naming, and the only outcome that warns: empty, dash, over the cap */
+        /* a '-' template goes through unless the engine reads it as an option */
+        { BUILD_STRUCTURE_USERDEF, "-%h%p/%n", 1, "", "-N|-%h%p/%n", BuildStructureUserDefined },
+        /* dropped to the default naming, and the only outcome that warns: empty, an option
+           word, a word an older engine runs, over the cap */
         { BUILD_STRUCTURE_USERDEF, "", 1, "", "", BuildStructureBadTemplate },
-        { BUILD_STRUCTURE_USERDEF, "-%h%p/%n", 1, "", "", BuildStructureBadTemplate },
+        { BUILD_STRUCTURE_USERDEF, "-%h%p", 1, "", "", BuildStructureBadTemplate },   /* -F would take it */
+        { BUILD_STRUCTURE_USERDEF, "-#c", 1, "", "", BuildStructureBadTemplate },
         { BUILD_STRUCTURE_USERDEF, "x", BUILDSTRING_MAXSIZE, "", "", BuildStructureBadTemplate },
         /* '*' stands for the value the row builds, one byte under the engine's cap */
         { BUILD_STRUCTURE_USERDEF, "x", BUILDSTRING_MAXSIZE - 1, "", "-N|*", BuildStructureUserDefined },
@@ -1853,7 +1857,7 @@ BOOL CWinHTTrackApp::InitInstance()
         ExitProcess(3);
       }
       nentries = rows.counted;
-      const int want = ansiNotUtf8 ? 26 : 24;
+      const int want = ansiNotUtf8 ? 28 : 26;
       if (nchecks != want) {
         fprintf(stderr, "FATAL: build structure ran %d checks, expected %d\n", nchecks, want);
         fflush(stderr);
@@ -1912,7 +1916,7 @@ BOOL CWinHTTrackApp::InitInstance()
       CString err;
       int nskipped = 0;
       const int nchecks = argvCapsCheckCases(&err, &nskipped);
-      const int expected = 59 - nskipped;
+      const int expected = 67 - nskipped;
 
       if (nchecks == 0) {
         fprintf(stderr, "FATAL: argv caps: %s\n", (LPCSTR) err);

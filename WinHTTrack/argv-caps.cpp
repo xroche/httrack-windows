@@ -32,13 +32,15 @@ Please visit our Website: http://www.httrack.com
 /* ------------------------------------------------------------ */
 
 /* Split out of Shell.cpp so tools/argv-caps-test.cpp can compile the real checks off
-   Windows. Nothing here needs MFC beyond CString, and the only engine call is the
-   ANSI-to-UTF-8 conversion that decides how many bytes a value really costs. */
+   Windows. Nothing here needs MFC beyond CString. The engine calls are the ANSI-to-UTF-8
+   conversion that decides how many bytes a value really costs, and engineTakesValue(),
+   which the harness stubs. */
 
 #ifdef ARGV_CAPS_TEST
 #include "mfc-test-stubs.h"          /* CString, and the engine calls as the harness sees them */
 #include "argv-caps-engine-macros.h" /* the caps, copied out of the engine by the harness */
 #include "accept-rows.h"
+BOOL engineTakesValue(const char *option, const CString &value);   /* the harness's stub */
 #else
 #include "stdafx.h"
 #include "Shell.h"
@@ -64,17 +66,48 @@ BOOL fitsEngineArgument(const CString &value, size_t maxBytes) {
   return bytes < maxBytes;
 }
 
+// Does VALUE start with -- or -#, past its blanks? An older engine runs it even as a value.
+static BOOL isPrescannedWord(const CString &value) {
+  int i = 0;
+
+  while (i < value.GetLength() && (value[i] == ' ' || value[i] == '\t'))
+    i++;
+  return i + 1 < value.GetLength() && value[i] == '-'
+    && (value[i + 1] == '-' || value[i + 1] == '#');
+}
+
 // see Shell.h
 BOOL isEngineArgument(const CString &value, size_t maxBytes) {
-  return fitsEngineArgument(value, maxBytes) && value[0] != '-';
+  return fitsEngineArgument(value, maxBytes) && value[0] != '-' && !isPrescannedWord(value);
+}
+
+// see Shell.h
+BOOL isOptionValue(const char *option, const CString &value, size_t maxBytes) {
+  if (!fitsEngineArgument(value, maxBytes) || isPrescannedWord(value))
+    return FALSE;
+  return value[0] != '-' || engineTakesValue(option, value);
+}
+
+// see Shell.h
+CString mimePairArgument(CString ext, CString mime) {
+  ext.Trim(" \t\r\n");                       // the blanks the engine trims, so " php " is php
+  mime.Trim(" \t\r\n");
+  if (ext.IsEmpty() && mime.IsEmpty())
+    return CString();
+  const CString pair = ext + "=" + mime;
+  for(int i=0 ; i<pair.GetLength() ; i++) {
+    if ((unsigned char) pair[i] < ' ')        // a line break would split the pair into two words
+      return CString();
+  }
+  return isOptionValue("--assume", pair, HTS_CDLMAXSIZE) ? pair : CString();
 }
 
 // Same, except the engine also refuses any argument that reaches HTS_CDLMAXSIZE bytes.
-static BOOL isCappedArgument(const CString &value, size_t maxBytes) {
+static BOOL isCappedArgument(const char *option, const CString &value, size_t maxBytes) {
   const size_t ceiling = (size_t) HTS_CDLMAXSIZE;
   const size_t cap = maxBytes < ceiling ? maxBytes : ceiling;
 
-  return isEngineArgument(value, cap);
+  return isOptionValue(option, value, cap);
 }
 
 // see Shell.h. A control character is refused for the same reason it is in an Accept
@@ -85,19 +118,19 @@ BOOL isUserAgentArgument(const CString &value) {
     if ((unsigned char) value[i] < ' ')
       return FALSE;
   }
-  return isCappedArgument(value, HTS_CDLMAXSIZE);   // -F has no cap of its own
+  return isCappedArgument("-F", value, HTS_CDLMAXSIZE);   // -F has no cap of its own
 }
 
 BOOL isFooterArgument(const CString &value) {
-  return isCappedArgument(value, HTS_FOOTER_MAXSIZE);
+  return isCappedArgument("-%F", value, HTS_FOOTER_MAXSIZE);
 }
 
 BOOL isLangIsoArgument(const CString &value) {
-  return isCappedArgument(value, HTS_LANGISO_MAXSIZE);
+  return isCappedArgument("-%l", value, HTS_LANGISO_MAXSIZE);
 }
 
 BOOL isRefererArgument(const CString &value) {
-  return isCappedArgument(value, HTS_REFERER_MAXSIZE);
+  return isCappedArgument("-%R", value, HTS_REFERER_MAXSIZE);
 }
 
 // A kind row glues "kind=" in front of its value, and the two ride one argv word.
@@ -191,7 +224,7 @@ int argvCapsCheckCases(CString *err, int *nskipped) {
       { isFooterArgument, "footer", HTS_DEFAULT_FOOTER, 1, TRUE },
       { isFooterArgument, "footer", HTS_NOPARAM, 1, TRUE },   /* asks for no footer at all */
       { isFooterArgument, "footer", "", 1, FALSE },
-      { isFooterArgument, "footer", "-<!-- x -->", 1, FALSE },  /* reads as the argument being missing */
+      { isFooterArgument, "footer", "--<!-- x -->", 1, FALSE },
       { isFooterArgument, "footer", "\"<!-- x -->\"", 1, TRUE },   /* a quote is footer text, so it must pass */
       /* padding is the user's own text, so optionValue() must not trim it away */
       { isFooterArgument, "footer", " <!-- x --> ", 1, TRUE },
@@ -241,8 +274,9 @@ int argvCapsCheckCases(CString *err, int *nskipped) {
         why = quoted[k].want ? "refused, expected accepted" : "accepted, expected refused";
       else if (quoted[k].ok(CString()))   /* for every option, not only the footer rows above */
         why = "accepted an empty value";
-      else if (quoted[k].ok("-" + value))
-        why = "accepted a leading dash";
+      else if (quoted[k].ok("--" + value) || quoted[k].ok(" -#" + value)
+               || quoted[k].ok("\t--" + value))
+        why = "accepted a value starting with -- or -#";
       else if (optionValue(value, quoted[k].ok) != (quoted[k].want ? value : CString()))
         why = "wrapped or dropped the value";
       if (why != NULL) {
@@ -260,6 +294,32 @@ int argvCapsCheckCases(CString *err, int *nskipped) {
     } else {
       if (isFooterArgument(CString('\xE9', 200))) {
         *err = "a 400-byte accented footer was judged short enough";
+        return 0;
+      }
+      nchecks++;
+    }
+  }
+  /* Each half of a MIME pair is trimmed, as the engine trims it. */
+  {
+    static const struct { const char *ext; const char *mime; const char *pair; } mimes[] = {
+      { " php ", " text/html ", "php=text/html" },
+      { "\tphp\r\n", "x/y\n", "php=x/y" },
+      { "php", "", "php=" },
+      { "", "", "" },
+      { " ", "\t", "" },
+      { "--x", "", "" },
+      { "php", "x\n--clean", "" },
+      { "p\thp", "x/y", "" },
+      { NULL, NULL, NULL }
+    };
+
+    for(int k=0 ; mimes[k].ext != NULL ; k++) {
+      const CString pair = mimePairArgument(mimes[k].ext, mimes[k].mime);
+
+      if (pair != mimes[k].pair) {
+        snprintf(msg, sizeof(msg), "MIME pair '%s'/'%s' gave '%s', expected '%s'",
+                 mimes[k].ext, mimes[k].mime, (LPCSTR) pair, mimes[k].pair);
+        *err = msg;
         return 0;
       }
       nchecks++;

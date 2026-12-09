@@ -1322,7 +1322,7 @@ jobs:
             throw 'the rule-splitting check did not run every case'
           }
           # The engine that ships answers these cases, so only a Windows leg can pin them.
-          if ("$so" -notmatch 'launch check ok on 19 checks') {
+          if ("$so" -notmatch 'launch check ok on 28 checks') {
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the launch check did not run every case'
           }
