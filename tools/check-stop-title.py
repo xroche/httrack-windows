@@ -65,12 +65,19 @@ def complain(name, text):
     return None
 
 
+def lang_def(root):
+    """The engine's lang.def: in lang/ since the engine moved it, at the root before."""
+    moved = root / "lang" / "lang.def"
+    return moved if moved.is_file() else root / "lang.def"
+
+
 def main():
     root = Path(sys.argv[1] if len(sys.argv) > 1 else "httrack")
     # The catalogs are keyed by the English text, which lang.def maps the macro to.
-    msgid = entries(root / "lang.def").get(KEY)
+    langdef = lang_def(root)
+    msgid = entries(langdef).get(KEY)
     if not msgid:
-        sys.exit(f"{root / 'lang.def'} carries no {KEY}")
+        sys.exit(f"{langdef} carries no {KEY}")
 
     catalogs = sorted((root / "lang").glob("*.txt"))
     bad, checked = [], 0

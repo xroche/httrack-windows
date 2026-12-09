@@ -140,6 +140,16 @@ static std::string unescape(const std::string &value) {
   return out;
 }
 
+/* The engine keeps lang.def in lang/, or at its root before that move. */
+static std::string langDefPath(const std::string &engine) {
+  const std::string moved = engine + "/lang/lang.def";
+  FILE *const fp = fopen(moved.c_str(), "rb");
+  if (fp == NULL)
+    return engine + "/lang.def";
+  fclose(fp);
+  return moved;
+}
+
 int main(int argc, char **argv) {
   const std::string engine = (argc > 1) ? argv[1] : ".";
   Catalog keys;
@@ -155,9 +165,9 @@ int main(int argc, char **argv) {
 #undef WP_COMBO_ROW
   const int ncombos = (int) (sizeof(combos) / sizeof(combos[0]));
 
-  if (!loadKeys(engine + "/lang.def", keys)) {
-    fprintf(stderr, "FAIL: no %s/lang.def, so there is no catalog to check\n",
-            engine.c_str());
+  if (!loadKeys(langDefPath(engine), keys)) {
+    fprintf(stderr, "FAIL: no %s, so there is no catalog to check\n",
+            langDefPath(engine).c_str());
     return 2;
   }
   if (ncombos != WINPROFILE_LIST_COMBO_COUNT) {
@@ -206,7 +216,7 @@ int main(int argc, char **argv) {
     nlangs++;
   }
   if (nlangs < 2) {
-    fprintf(stderr, "FAIL: found %d languages in %s/lang.def\n", nlangs, engine.c_str());
+    fprintf(stderr, "FAIL: found %d languages in %s\n", nlangs, langDefPath(engine).c_str());
     return 2;
   }
   if (ntranslated == 0) {

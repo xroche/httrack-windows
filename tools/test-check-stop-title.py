@@ -85,22 +85,25 @@ with TemporaryDirectory() as d:
 print("--- main() over a whole tree ---")
 
 
-def tree(d, values):
+def tree(d, values, defs=("lang.def",)):
     root = Path(d)
     (root / "lang").mkdir()
-    (root / "lang.def").write_text(f"LANG_F22s\n{MSGID}\n", encoding="utf-8")
+    for i, where in enumerate(defs):
+        # Only the first copy maps the macro, so reading the wrong one fails the run.
+        key = "LANG_F22s" if i == 0 else "LANG_OTHER"
+        (root / where).write_text(f"{key}\n{MSGID}\n", encoding="utf-8")
     for i, v in enumerate(values):
         (root / "lang" / f"Lang{i:02d}.txt").write_text(
             f"LANGUAGE_NAME\nLang{i:02d}\n{MSGID}\n{v}\n", encoding="utf-8")
     return root
 
 
-def run(values):
+def run(values, defs=("lang.def",)):
     """main()'s exit status over a tree of these LANG_F22s values: None when it passes."""
     with TemporaryDirectory() as d:
         argv = sys.argv
         try:
-            sys.argv = ["check-stop-title.py", str(tree(d, values))]
+            sys.argv = ["check-stop-title.py", str(tree(d, values, defs))]
             guard.main()
             return None
         except SystemExit as e:
@@ -122,9 +125,18 @@ for values, want, why in [
     ok = got is None if want is None else got is not None and want in str(got)
     expect(f"{why} -> {got}", ok, True)
 
+print("--- main() finds lang.def in lang/ or at the root ---")
+for defs, want, why in [
+    (("lang/lang.def",), None, "lang.def moved into lang/"),
+    (("lang/lang.def", "lang.def"), None, "both copies: lang/ wins"),
+]:
+    got = run([OK] * 30, defs)
+    ok = got is None if want is None else got is not None and want in str(got)
+    expect(f"{why} -> {got}", ok, True)
+
 # Exact, not a floor: a floor passes the deletion it exists to catch (#126, #127).
-if ran != 24:
-    sys.exit(f"{ran} cases ran, expected 24: rows have gone missing or been added")
+if ran != 26:
+    sys.exit(f"{ran} cases ran, expected 26: rows have gone missing or been added")
 if fail:
     sys.exit(f"{fail} stopped-title case(s) failed")
 print(f"::notice::stopped-title guard: {ran} cases pass")

@@ -906,15 +906,21 @@ jobs:
           # PDBs stay in the artifact, out of the installer: 2.2 MB to give a user's crash
           # report file:line. The engine's is a bonus, not ours to fix; do not red the build.
           Copy-Item "$eng\*.pdb" $bin -ErrorAction SilentlyContinue
-          # lang.def is a FILE at the engine root, not inside lang\. The GUI reads it
-          # from the app directory at startup and refuses to run without it. The old
-          # installer swept it up with a wildcard; enumerating files by hand lost it.
-          # lang.indexes sits next to it and maps the system locale to a language, which
-          # is how the first run picks one instead of always starting in English.
-          Copy-Item "httrack\lang.def" $bin
-          Copy-Item "httrack\lang.indexes" $bin
+          # The GUI refuses to start without lang.def in the app directory, and
+          # lang.indexes lets the first run follow the system locale. The engine keeps
+          # them in lang\, or at its root before that move, but both ship at the top.
+          $moved = @('lang.def', 'lang.indexes', 'lang-symbols.tsv')
+          foreach ($f in $moved[0..1]) {
+            $src = "httrack\lang\$f"
+            if (-not (Test-Path $src -PathType Leaf)) { $src = "httrack\$f" }
+            Copy-Item $src $bin
+          }
           foreach ($d in @('lang', 'html', 'templates')) {
             Copy-Item "httrack\$d" (Join-Path $bin $d) -Recurse -Force
+          }
+          # The recursive copy brought them into lang\ as well. Ship one copy only.
+          foreach ($f in $moved) {
+            Remove-Item (Join-Path $bin "lang\$f") -ErrorAction SilentlyContinue
           }
 
           # Ask the binaries what they need rather than hardcoding a list. OpenSSL

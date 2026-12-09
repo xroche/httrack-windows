@@ -280,7 +280,10 @@ def main():
     ap.add_argument("--cxx", default=os.environ.get("CXX", "g++"))
     args = ap.parse_args()
 
-    langdef = os.path.join(args.engine, "lang.def")
+    # The engine keeps lang.def in lang/, or at its root before that move.
+    langdef = os.path.join(args.engine, "lang", "lang.def")
+    if not os.path.isfile(langdef):
+        langdef = os.path.join(args.engine, "lang.def")
     if not os.path.exists(langdef):
         sys.exit(
             "%s: no catalog index, so there is nothing to replay the join over. "
