@@ -534,7 +534,7 @@ CString optionValue(const CString &text, BOOL (*fits)(const CString &));
    here instead, against the cap of the option carrying it. */
 BOOL fitsEngineArgument(const CString &value, size_t maxBytes);
 /* Same, except a leading dash reads as the argument being missing, which aborts the mirror,
-   and a value starting with -- or -# past its spaces is refused as isOptionValue() does. */
+   and a value starting with -- or -# past its blanks is refused as isOptionValue() does. */
 BOOL isEngineArgument(const CString &value, size_t maxBytes);
 /* May VALUE follow OPTION on the command line? It must fit MAXBYTES, must not start with
    -- or -# (an older engine runs such a word even as a value), and a value starting with

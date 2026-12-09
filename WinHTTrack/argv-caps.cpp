@@ -66,11 +66,11 @@ BOOL fitsEngineArgument(const CString &value, size_t maxBytes) {
   return bytes < maxBytes;
 }
 
-// Does VALUE start with -- or -#, past its spaces? An older engine runs it even as a value.
+// Does VALUE start with -- or -#, past its blanks? An older engine runs it even as a value.
 static BOOL isPrescannedWord(const CString &value) {
   int i = 0;
 
-  while (i < value.GetLength() && value[i] == ' ')
+  while (i < value.GetLength() && (value[i] == ' ' || value[i] == '\t'))
     i++;
   return i + 1 < value.GetLength() && value[i] == '-'
     && (value[i + 1] == '-' || value[i + 1] == '#');
@@ -274,7 +274,8 @@ int argvCapsCheckCases(CString *err, int *nskipped) {
         why = quoted[k].want ? "refused, expected accepted" : "accepted, expected refused";
       else if (quoted[k].ok(CString()))   /* for every option, not only the footer rows above */
         why = "accepted an empty value";
-      else if (quoted[k].ok("--" + value) || quoted[k].ok(" -#" + value))
+      else if (quoted[k].ok("--" + value) || quoted[k].ok(" -#" + value)
+               || quoted[k].ok("\t--" + value))
         why = "accepted a value starting with -- or -#";
       else if (optionValue(value, quoted[k].ok) != (quoted[k].want ? value : CString()))
         why = "wrapped or dropped the value";
