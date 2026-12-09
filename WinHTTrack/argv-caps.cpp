@@ -95,6 +95,10 @@ CString mimePairArgument(CString ext, CString mime) {
   if (ext.IsEmpty() && mime.IsEmpty())
     return CString();
   const CString pair = ext + "=" + mime;
+  for(int i=0 ; i<pair.GetLength() ; i++) {
+    if ((unsigned char) pair[i] < ' ')        // a line break would split the pair into two words
+      return CString();
+  }
   return isOptionValue("--assume", pair, HTS_CDLMAXSIZE) ? pair : CString();
 }
 
@@ -303,6 +307,8 @@ int argvCapsCheckCases(CString *err, int *nskipped) {
       { "", "", "" },
       { " ", "\t", "" },
       { "--clean", "", "" },   /* an older engine would run it */
+      { "php", "x\n--clean", "" },
+      { "p\thp", "x/y", "" },
       { NULL, NULL, NULL }
     };
 
