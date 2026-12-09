@@ -219,6 +219,16 @@ static std::vector<std::string> languages(const Table &keys) {
   return out;
 }
 
+/* The engine keeps lang.def in lang/, or at its root before that move. */
+static std::string langDefPath(const std::string &engine) {
+  const std::string moved = engine + "/lang/lang.def";
+  FILE *const fp = fopen(moved.c_str(), "rb");
+  if (fp == NULL)
+    return engine + "/lang.def";
+  fclose(fp);
+  return moved;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) {
     fprintf(stderr, "usage: %s <engine checkout>\n", argv[0]);
@@ -227,8 +237,8 @@ int main(int argc, char **argv) {
   const std::string engine(argv[1]);
   Table keys;
 
-  if (!loadLangDef((engine + "/lang.def").c_str(), keys)) {
-    fprintf(stderr, "cannot open %s/lang.def\n", engine.c_str());
+  if (!loadLangDef(langDefPath(engine).c_str(), keys)) {
+    fprintf(stderr, "cannot open %s\n", langDefPath(engine).c_str());
     return 1;
   }
 

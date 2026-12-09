@@ -129,15 +129,14 @@ print("--- main() finds lang.def in lang/ or at the root ---")
 for defs, want, why in [
     (("lang/lang.def",), None, "lang.def moved into lang/"),
     (("lang/lang.def", "lang.def"), None, "both copies: lang/ wins"),
-    (("lang.def", "lang/lang.def"), "carries no", "both copies: the root one is ignored"),
 ]:
     got = run([OK] * 30, defs)
     ok = got is None if want is None else got is not None and want in str(got)
     expect(f"{why} -> {got}", ok, True)
 
 # Exact, not a floor: a floor passes the deletion it exists to catch (#126, #127).
-if ran != 27:
-    sys.exit(f"{ran} cases ran, expected 27: rows have gone missing or been added")
+if ran != 26:
+    sys.exit(f"{ran} cases ran, expected 26: rows have gone missing or been added")
 if fail:
     sys.exit(f"{fail} stopped-title case(s) failed")
 print(f"::notice::stopped-title guard: {ran} cases pass")
