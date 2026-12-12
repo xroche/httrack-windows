@@ -39,6 +39,12 @@ UNKNOWN = advisory("CVE-2026-44444", "unknown", "3.6.0", "3.6.4")
 ODD = advisory("CVE-2026-55555", "high (CVSS 7.5)", "3.6.0", "3.6.4")
 NOSEV = advisory("CVE-2026-66666", None, "3.6.0", "3.6.4")
 del NOSEV["containers"]["cna"]["metrics"]
+# The feed drops an end-of-life branch: 3.5 and 4.0 affected, 3.6 never listed.
+UNLISTED = advisory("CVE-2026-77777", "Moderate", "3.5.0", "3.5.10")
+UNLISTED["containers"]["cna"]["affected"][0]["versions"].append(
+    {"status": "affected", "version": "4.0.0", "lessThan": "4.0.4", "versionType": "semver"})
+# Affected branches on one side only say nothing about 3.6.
+OLDER = advisory("CVE-2026-88888", "Moderate", "3.5.0", "3.5.10")
 
 
 def run(feed, accept):
@@ -107,6 +113,9 @@ CASES = [
     ("the openssl half of a mixed list is still judged", [MISSES],
      "zlib=CVE-2026-76844,CVE-2026-22222", "1 spent acceptance(s)",
      "CVE-2026-22222 is accepted but no longer applies to openssl 3.6.3", None),
+    ("an unlisted branch between affected ones blocks", [UNLISTED], "",
+     "1 advisory(ies) at or above moderate", "affected by CVE-2026-77777", None),
+    ("an affected branch on one side only passes", [OLDER], "", None, "clean at >=", None),
 ]
 
 bad = 0
@@ -131,8 +140,8 @@ for name, feed, accept, want_status, want_in, want_not in CASES:
         print(f"ok   {name}")
 
 # Pin the count, or deleting a row leaves this green.
-if len(CASES) != 14:
-    print(f"FAIL expected 14 cases, table has {len(CASES)}")
+if len(CASES) != 16:
+    print(f"FAIL expected 16 cases, table has {len(CASES)}")
     bad += 1
 
 

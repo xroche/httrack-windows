@@ -203,6 +203,15 @@ def hits(doc, ver, ver_branch):
                 continue
             # lo <= ver with no upper bound at all: open-ended affected range.
             return cve, sev
+    # The feed stops listing a branch once it is end of life, so affected branches on
+    # both sides of ours mean ours was never assessed, not that it is safe.
+    listed = {branch(r.get("version")) for aff in cna.get("affected", [])
+              if (aff.get("vendor"), aff.get("product")) == ("OpenSSL", "OpenSSL")
+              for r in aff.get("versions", []) if r.get("status") == "affected"}
+    listed.discard(None)
+    if ver_branch not in listed and any(b < ver_branch for b in listed) \
+            and any(b > ver_branch for b in listed):
+        return cve, sev
     return None
 
 
