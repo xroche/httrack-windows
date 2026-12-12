@@ -203,6 +203,18 @@ def hits(doc, ver, ver_branch):
                 continue
             # lo <= ver with no upper bound at all: open-ended affected range.
             return cve, sev
+    # The feed drops a branch at end of life. One it never names, between two affected
+    # branches, is counted as affected.
+    ranges = [r for aff in cna.get("affected", [])
+              if (aff.get("vendor"), aff.get("product")) == ("OpenSSL", "OpenSSL")
+              for r in aff.get("versions", [])]
+    named = {branch(r.get(k)) for r in ranges
+             for k in ("version", "lessThan", "lessThanOrEqual")}
+    affected = {branch(r.get("version")) for r in ranges if r.get("status") == "affected"}
+    affected.discard(None)
+    if ver_branch not in named and any(b < ver_branch for b in affected) \
+            and any(b > ver_branch for b in affected):
+        return cve, sev
     return None
 
 

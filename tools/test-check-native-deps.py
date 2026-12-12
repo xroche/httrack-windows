@@ -39,6 +39,33 @@ UNKNOWN = advisory("CVE-2026-44444", "unknown", "3.6.0", "3.6.4")
 ODD = advisory("CVE-2026-55555", "high (CVSS 7.5)", "3.6.0", "3.6.4")
 NOSEV = advisory("CVE-2026-66666", None, "3.6.0", "3.6.4")
 del NOSEV["containers"]["cna"]["metrics"]
+# The feed drops an end-of-life branch: 3.5 and 4.0 affected, 3.6 never listed.
+UNLISTED = advisory("CVE-2026-77777", "Moderate", "3.5.0", "3.5.10")
+UNLISTED["containers"]["cna"]["affected"][0]["versions"].append(
+    {"status": "affected", "version": "4.0.0", "lessThan": "4.0.4", "versionType": "semver"})
+# Affected branches on one side only say nothing about 3.6.
+OLDER = advisory("CVE-2026-88888", "Moderate", "3.5.0", "3.5.10")
+NEWER = advisory("CVE-2026-88889", "Moderate", "4.0.0", "4.0.4")
+
+
+def bracketed(cve, own):
+    """3.5 and 4.0 affected, plus a range naming 3.6 that does not cover 3.6.3."""
+    doc = advisory(cve, "Moderate", "3.5.0", "3.5.10")
+    doc["containers"]["cna"]["affected"][0]["versions"] += [
+        {"status": "affected", "version": "4.0.0", "lessThan": "4.0.4"}, own]
+    return doc
+
+
+FIXED = bracketed("CVE-2026-99991",
+                  {"status": "affected", "version": "3.6.0", "lessThan": "3.6.2"})
+UNAFFECTED = bracketed("CVE-2026-99992", {"status": "unaffected", "version": "3.6.0"})
+# An unaffected 4.0 is not the newer side of a bracket.
+UNBRACKETED = advisory("CVE-2026-99994", "Moderate", "3.5.0", "3.5.10")
+UNBRACKETED["containers"]["cna"]["affected"][0]["versions"].append(
+    {"status": "unaffected", "version": "4.0.0"})
+# A range that starts on 3.5 and ends on 3.6 still names 3.6.
+SPANS = bracketed("CVE-2026-99993",
+                  {"status": "affected", "version": "3.5.11", "lessThan": "3.6.2"})
 
 
 def run(feed, accept):
@@ -107,6 +134,15 @@ CASES = [
     ("the openssl half of a mixed list is still judged", [MISSES],
      "zlib=CVE-2026-76844,CVE-2026-22222", "1 spent acceptance(s)",
      "CVE-2026-22222 is accepted but no longer applies to openssl 3.6.3", None),
+    ("an unlisted branch between affected ones blocks", [UNLISTED], "",
+     "1 advisory(ies) at or above moderate", "affected by CVE-2026-77777", None),
+    ("an affected branch on one side only passes", [OLDER], "", None, "clean at >=", None),
+    ("an affected branch newer only passes", [NEWER], "", None, "clean at >=", None),
+    ("our branch listed and fixed passes", [FIXED], "", None, "clean at >=", None),
+    ("our branch listed as unaffected passes", [UNAFFECTED], "", None, "clean at >=", None),
+    ("a range ending on our branch names it", [SPANS], "", None, "clean at >=", None),
+    ("an unaffected newer branch does not bracket", [UNBRACKETED], "", None,
+     "clean at >=", None),
 ]
 
 bad = 0
@@ -131,8 +167,8 @@ for name, feed, accept, want_status, want_in, want_not in CASES:
         print(f"ok   {name}")
 
 # Pin the count, or deleting a row leaves this green.
-if len(CASES) != 14:
-    print(f"FAIL expected 14 cases, table has {len(CASES)}")
+if len(CASES) != 21:
+    print(f"FAIL expected 21 cases, table has {len(CASES)}")
     bad += 1
 
 
