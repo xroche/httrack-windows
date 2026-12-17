@@ -138,19 +138,27 @@ def engine_caps(bauth_c, bauth_h, core_c, buf_h):
     # Both halves of that gate are read, because the first is what keeps the subtraction
     # in the second from wrapping.
     pair = one(r"#\s*define\s+COOKIE_MAX_PAIR\s+(\d+)", bauth_h, "htsbauth.h")
-    # The gate refuses past the cap inline, or accepts up to it in the helper it calls.
-    gate = adding
-    if re.search(r"\bcookie_fields_check\(", adding):
-        gate = region(
-            bauth_c,
-            r"static hts_boolean cookie_fields_check\(",
-            r"\n\}",
-            "cookie_fields_check()",
+    # The gate refuses past the cap inline, or accepts up to it in the helper that
+    # cookie_set_impl() refuses through. The operator is read for the layout found, so a
+    # gate turned upside down does not pass.
+    gate, op = adding, r">"
+    code = re.sub(
+        r"/\*[\s\S]*?\*/|//[^\n]*", "", adding
+    )  # a commented-out call is no call
+    if re.search(r"if\s*\(\s*!\s*cookie_fields_check\([^;]*\)\)\s*return\s+-1;", code):
+        gate, op = (
+            region(
+                bauth_c,
+                r"static hts_boolean cookie_fields_check\(",
+                r"\n\}",
+                "cookie_fields_check()",
+            ),
+            r"<=",
         )
-    if not re.search(r"strlen\(cook_name\)\s*(?:>|<=)\s*COOKIE_MAX_PAIR\b", gate):
+    if not re.search(r"strlen\(cook_name\)\s*%s\s*COOKIE_MAX_PAIR\b" % op, gate):
         sys.exit("cookie_set() no longer holds the name to COOKIE_MAX_PAIR")
     if not re.search(
-        r"strlen\(cook_value\)\s*(?:>|<=)\s*COOKIE_MAX_PAIR\s*-\s*strlen\(cook_name\)",
+        r"strlen\(cook_value\)\s*%s\s*COOKIE_MAX_PAIR\s*-\s*strlen\(cook_name\)" % op,
         gate,
     ):
         sys.exit("cookie_set() no longer charges the name and the value to one budget")
@@ -171,7 +179,7 @@ def engine_caps(bauth_c, bauth_h, core_c, buf_h):
     caps["name"] = min(pair, pair + plus - 1)
     caps["path"] = min(
         buffers["path"],
-        one(r"strlen\(path\)\s*(?:>|<=)\s*(\w+)\b", gate, "cookie_set()", bauth_h),
+        one(r"strlen\(path\)\s*%s\s*(\w+)\b" % op, gate, "cookie_set()", bauth_h),
     )
     # cookie_set() normalises the domain through cookie_host() first, which refuses a host
     # that does not fit its buffer rather than truncating it. No refusal of its own is
