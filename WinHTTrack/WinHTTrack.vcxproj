@@ -217,6 +217,9 @@
     <ClCompile Include="browser-login-paths.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="catch-session.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
 
     <!-- Compiled by tools/test-newlang-key.py as well, and it needs no MFC. -->
     <ClCompile Include="newlang-key.cpp">
@@ -244,6 +247,7 @@
     <ClInclude Include="BuildOptions.h" />
     <ClInclude Include="browser-login.h" />
     <ClInclude Include="CatchUrl.h" />
+    <ClInclude Include="catch-session.h" />
     <ClInclude Include="cookie-file.h" />
     <ClInclude Include="cpp_lang.h" />
     <ClInclude Include="CrashReport.h" />

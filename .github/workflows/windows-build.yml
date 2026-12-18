@@ -1331,6 +1331,11 @@ jobs:
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the cookie-file check did not run every case'
           }
+          # Only a Windows leg runs the capture over real Winsock.
+          if ("$so" -notmatch 'url capture ok on 18 checks') {
+            Write-Host "--- selftest stdout ---`n$so"
+            throw 'the URL capture check did not run every case'
+          }
           # The screenshot walk shoots one state per control, so only this pins the rest.
           if ("$so" -notmatch 'dark glyph states ok on 13 checks') {
             Write-Host "--- selftest stdout ---`n$so"

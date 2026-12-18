@@ -61,7 +61,6 @@ public:
   CString dest_path;
   //
   CCatchUrl dial;
-  T_SOC soc;
   char adr_prox[1024];
   int port_prox;
 

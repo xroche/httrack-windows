@@ -51,6 +51,7 @@ Please visit our Website: http://www.httrack.com
 #include "Unofficial.h"
 #include "browser-login.h"
 #include "cookie-file.h"
+#include "catch-session.h"
 #include "version.h"
 
 #include <shlwapi.h>   /* AssocQueryStringA, for what the shell resolves .whtt to */
@@ -1138,6 +1139,31 @@ BOOL CWinHTTrackApp::InitInstance()
         ExitProcess(3);
       }
       printf("cookie file ok on %d checks\n", nchecks);
+    }
+    /* Same cases as tools/catch-session-test.cpp, over real Winsock and Win32 threads. */
+    {
+      CString err;
+      WSADATA wsadata;
+      int nchecks;
+
+      if (WSAStartup(MAKEWORD(2, 2), &wsadata) != 0) {
+        fprintf(stderr, "FATAL: url capture: no Winsock\n");
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      nchecks = catchSessionCheckCases(&err);
+      WSACleanup();
+      if (nchecks == 0) {
+        fprintf(stderr, "FATAL: url capture: %s\n", (LPCSTR) err);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      if (nchecks != 18) {
+        fprintf(stderr, "FATAL: url capture ran %d checks, expected 18\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("url capture ok on %d checks\n", nchecks);
     }
     /* Nothing but a run on a real Windows sees a lost export or a stale copy beside the
        exe. Whether a WebView2 runtime is installed is printed rather than required, so
