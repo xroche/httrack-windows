@@ -1158,8 +1158,8 @@ BOOL CWinHTTrackApp::InitInstance()
         fflush(stderr);
         ExitProcess(3);
       }
-      if (nchecks != 12) {
-        fprintf(stderr, "FATAL: url capture ran %d checks, expected 12\n", nchecks);
+      if (nchecks != 18) {
+        fprintf(stderr, "FATAL: url capture ran %d checks, expected 18\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }

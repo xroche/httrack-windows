@@ -42,7 +42,7 @@ class CCatchUrl : public CDialog
 public:
 	CCatchUrl(CWnd* pParent = NULL);   // standard constructor
   const char* GetTip(int id);
-  HANDLE m_done;    // set by the capture worker; the dialog closes itself on it
+  HANDLE m_done;    // the capture worker sets it, and the dialog then closes itself
 
 // Dialog Data
 	//{{AFX_DATA(CCatchUrl)

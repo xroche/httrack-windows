@@ -1332,7 +1332,7 @@ jobs:
             throw 'the cookie-file check did not run every case'
           }
           # Only a Windows leg runs the capture over real Winsock.
-          if ("$so" -notmatch 'url capture ok on 12 checks') {
+          if ("$so" -notmatch 'url capture ok on 18 checks') {
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the URL capture check did not run every case'
           }

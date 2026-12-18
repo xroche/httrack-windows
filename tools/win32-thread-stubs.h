@@ -2,8 +2,7 @@
    Copyright (C) 2026 Xavier Roche and other contributors
 
    The Win32 threads, events and sockets WinHTTrack/catch-session.cpp uses, over pthreads
-   and BSD sockets, for tools/catch-session-test.cpp. Only a manual-reset event is
-   reproduced, because that is the only kind the session creates. */
+   and BSD sockets, for tools/catch-session-test.cpp. */
 
 #ifndef WIN32_THREAD_STUBS_H
 #define WIN32_THREAD_STUBS_H
@@ -24,6 +23,7 @@ typedef void *LPVOID;
 #define SD_SEND SHUT_WR
 #define closesocket(s) close(s)
 #define InterlockedDecrement(p) __sync_sub_and_fetch((p), 1)
+#define Sleep(ms) usleep((ms) * 1000)
 
 struct Win32Event {
   pthread_mutex_t lock;

@@ -114,26 +114,33 @@ BOOL catchSessionFinished(const CatchSession *s) {
   return WaitForSingleObject(s->done, 0) == WAIT_OBJECT_0;
 }
 
-// see catch-session.h
-BOOL catchSessionAbort(CatchSession *s, DWORD timeout_ms) {
+/* Connects to the proxy at ADR and PORT. INVALID_SOCKET if nothing listens there. */
+static T_SOC catchSessionConnect(const char *adr, int port) {
   struct addrinfo hints, *res = NULL;
-  char port[16];
-  T_SOC poke = INVALID_SOCKET;
-  BOOL finished;
+  char sport[16];
+  T_SOC c;
 
   memset(&hints, 0, sizeof(hints));
   hints.ai_family = AF_UNSPEC;
   hints.ai_socktype = SOCK_STREAM;
   hints.ai_flags = AI_NUMERICHOST | AI_NUMERICSERV;
-  sprintf(port, "%d", s->port);
-  if (!catchSessionFinished(s) && getaddrinfo(s->adr, port, &hints, &res) == 0) {
-    poke = (T_SOC) socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-    if (poke != INVALID_SOCKET && connect(poke, res->ai_addr, (int) res->ai_addrlen) != 0) {
-      closesocket(poke);
-      poke = INVALID_SOCKET;
-    }
-    freeaddrinfo(res);
+  snprintf(sport, sizeof(sport), "%d", port);
+  if (getaddrinfo(adr, sport, &hints, &res) != 0)
+    return INVALID_SOCKET;
+  c = (T_SOC) socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+  if (c != INVALID_SOCKET && connect(c, res->ai_addr, (int) res->ai_addrlen) != 0) {
+    closesocket(c);
+    c = INVALID_SOCKET;
   }
+  freeaddrinfo(res);
+  return c;
+}
+
+// see catch-session.h
+BOOL catchSessionAbort(CatchSession *s, DWORD timeout_ms) {
+  const T_SOC poke = catchSessionFinished(s) ? INVALID_SOCKET : catchSessionConnect(s->adr, s->port);
+  BOOL finished;
+
   // Half-close, so the engine reads an empty request. A reset could fail accept(), which it retries forever.
   if (poke != INVALID_SOCKET)
     shutdown(poke, SD_SEND);
@@ -157,30 +164,29 @@ void catchSessionRelease(CatchSession *s) {
 
 /* Plays the browser. Sends REQUEST, then reads until the proxy closes. */
 static BOOL catchSessionSend(const char *adr, int port, const char *request) {
-  struct addrinfo hints, *res = NULL;
-  char sport[16];
   char buf[512];
-  T_SOC c;
+  const T_SOC c = catchSessionConnect(adr, port);
   BOOL sent = FALSE;
 
-  memset(&hints, 0, sizeof(hints));
-  hints.ai_family = AF_UNSPEC;
-  hints.ai_socktype = SOCK_STREAM;
-  hints.ai_flags = AI_NUMERICHOST | AI_NUMERICSERV;
-  sprintf(sport, "%d", port);
-  if (getaddrinfo(adr, sport, &hints, &res) != 0)
+  if (c == INVALID_SOCKET)
     return FALSE;
-  c = (T_SOC) socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-  if (c != INVALID_SOCKET) {
-    if (connect(c, res->ai_addr, (int) res->ai_addrlen) == 0
-      && send(c, request, (int) strlen(request), 0) == (int) strlen(request)) {
-      sent = TRUE;
-      while(recv(c, buf, (int) sizeof(buf), 0) > 0) ;
-    }
-    closesocket(c);
+  if (send(c, request, (int) strlen(request), 0) == (int) strlen(request)) {
+    sent = TRUE;
+    while(recv(c, buf, (int) sizeof(buf), 0) > 0) ;
   }
-  freeaddrinfo(res);
+  closesocket(c);
   return sent;
+}
+
+/* Does anything still listen at ADR and PORT? Connects only, so a listener nobody
+   accepts on cannot hang the caller. */
+static BOOL catchSessionListening(const char *adr, int port) {
+  const T_SOC c = catchSessionConnect(adr, port);
+
+  if (c == INVALID_SOCKET)
+    return FALSE;
+  closesocket(c);
+  return TRUE;
 }
 
 // see catch-session.h
@@ -208,6 +214,7 @@ int catchSessionCheckCases(CString *err) {
   CATCH_CHECK(catchSessionResult(s, &url, &data), "capture: the request was not captured");
   CATCH_CHECK(strcmp(url, "http://example.com/x") == 0, "capture: wrong URL");
   CATCH_CHECK(strncmp(data, "GET /x HTTP/1.0\r\n", 17) == 0, "capture: wrong request");
+  CATCH_CHECK(!catchSessionListening(adr, port), "capture: the proxy still listens");
   catchSessionRelease(s);
 
   /* ABORT with no browser: the worker must come back, empty-handed. */
@@ -216,8 +223,24 @@ int catchSessionCheckCases(CString *err) {
   CATCH_CHECK(WaitForSingleObject(catchSessionDone(s), 200) == WAIT_TIMEOUT,
               "abort: the worker finished with no browser");
   CATCH_CHECK(catchSessionAbort(s, 5000), "abort: the worker is still in accept()");
+  CATCH_CHECK(catchSessionFinished(s), "abort: reported done before the worker was");
   CATCH_CHECK(!catchSessionResult(s, &url, &data), "abort: an empty request was captured");
+  CATCH_CHECK(!catchSessionListening(adr, port), "abort: the proxy still listens");
   catchSessionRelease(s);
+
+  /* The caller lets go first, as Oncapt does when its wait times out, so the worker frees. */
+  s = catchSessionStart(adr, sizeof(adr), &port);
+  CATCH_CHECK(s != NULL, "orphan: no proxy could listen");
+  catchSessionRelease(s);
+  CATCH_CHECK(catchSessionSend(adr, port, "GET http://example.com/y HTTP/1.0\r\n\r\n"),
+              "orphan: the request could not be sent");
+  {
+    int i;
+
+    for(i = 0 ; i < 50 && catchSessionListening(adr, port) ; i++)
+      Sleep(100);
+    CATCH_CHECK(i < 50, "orphan: the proxy still listens");
+  }
 #undef CATCH_CHECK
   return nchecks;
 }
