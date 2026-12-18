@@ -42,6 +42,7 @@ class CCatchUrl : public CDialog
 public:
 	CCatchUrl(CWnd* pParent = NULL);   // standard constructor
   const char* GetTip(int id);
+  HANDLE m_done;    // set by the capture worker; the dialog closes itself on it
 
 // Dialog Data
 	//{{AFX_DATA(CCatchUrl)
@@ -65,6 +66,7 @@ protected:
 	afx_msg void OnClose();
 	virtual BOOL OnInitDialog();
 	afx_msg HBRUSH OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor);
+	afx_msg void OnTimer(UINT_PTR nIDEvent);
 	//}}AFX_MSG
   afx_msg BOOL OnToolTipNotify( UINT id, NMHDR * pNMHDR, LRESULT * pResult );
 	DECLARE_MESSAGE_MAP()

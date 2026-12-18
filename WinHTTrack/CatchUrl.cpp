@@ -38,6 +38,9 @@ Please visit our Website: http://www.httrack.com
 static char THIS_FILE[] = __FILE__;
 #endif
 
+#define CATCHURL_POLL_TIMER 1
+#define CATCHURL_POLL_MS 150
+
 /////////////////////////////////////////////////////////////////////////////
 // CCatchUrl dialog
 
@@ -48,6 +51,7 @@ CCatchUrl::CCatchUrl(CWnd* pParent /*=NULL*/)
 	//{{AFX_DATA_INIT(CCatchUrl)
 	m_info = _T("");
 	//}}AFX_DATA_INIT
+  m_done = NULL;
 }
 
 
@@ -63,6 +67,7 @@ BEGIN_MESSAGE_MAP(CCatchUrl, CDialog)
 	//{{AFX_MSG_MAP(CCatchUrl)
 	ON_WM_CLOSE()
 	ON_WM_CTLCOLOR()
+	ON_WM_TIMER()
 	//}}AFX_MSG_MAP
  ON_NOTIFY_EX( TTN_NEEDTEXT, 0, OnToolTipNotify )
 END_MESSAGE_MAP()
@@ -137,8 +142,24 @@ BOOL CCatchUrl::OnInitDialog()
     SetDlgItemTextCP(this, IDC_STATIC_info2,LANG_V3);
     SetDlgItemTextCP(this, IDCANCEL,LANG_V4);
   }
+
+  // Polled, so the worker never has to post to a window that may not exist yet.
+  if (m_done != NULL)
+    SetTimer(CATCHURL_POLL_TIMER, CATCHURL_POLL_MS, NULL);
   
 	return TRUE;
+}
+
+void CCatchUrl::OnTimer(UINT_PTR nIDEvent)
+{
+  if (nIDEvent == CATCHURL_POLL_TIMER) {
+    if (WaitForSingleObject(m_done, 0) == WAIT_OBJECT_0) {
+      KillTimer(CATCHURL_POLL_TIMER);
+      EndDialog(IDOK);
+    }
+    return;
+  }
+  CDialog::OnTimer(nIDEvent);
 }
 
 HBRUSH CCatchUrl::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)

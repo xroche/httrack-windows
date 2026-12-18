@@ -42,6 +42,7 @@ extern "C" {
 
 #include "Shell.h"
 #include "InsertUrl.h"
+#include "catch-session.h"
 #include "DarkMode.h"
 
 #ifdef _DEBUG
@@ -185,86 +186,68 @@ BOOL CInsertUrl::OnHelpInfo(HELPINFO* dummy)
   return true;
 }
 
-// Ne fait pas partie de la classe
-UINT RunBackCatchServer( LPVOID pP ) {
-  CInsertUrl* _this=(CInsertUrl*) pP;
-  //
-  char url[HTS_URLMAXSIZE*2]; url[0]='\0';
-  char method[32]; method[0]='\0';
-  char data[32768]; data[0]='\0';
-  if (catch_url_sized(_this->soc, url, sizeof(url), method, sizeof(method),
-                      data, sizeof(data))) {
-    if (_this->m_hWnd) {
-      char dest[HTS_URLMAXSIZE*2];
-      int i=0;
-      strcpybuff(dest,_this->dest_path);
-      {
-        char* a;
-        while(a=strchr(dest,'\\')) *a='/';
-        structcheck(dest);
-      }
-      do {
-        sprintf(dest,"%s%s%d",(LPCTSTR)_this->dest_path,"hts-post",i);
-        i++;
-      } while(fexist(dest));
-      {
-        FILE* fp=fopen(dest,"wb");
-        if (fp) {
-          fwrite(data,strlen(data),1,fp);
-          fclose(fp);
-        }
-      }
-      // former URL!
-      {
-        char finalurl[HTS_URLMAXSIZE*4+16];
-        inplace_escape_check_url(dest, sizeof(dest));
-        /* Both sources are HTS_URLMAXSIZE*2 and the token is 11 bytes; snprintf is the belt. */
-        _snprintf(finalurl,sizeof(finalurl)-1,"%s" POSTTOK "file:%s",url,dest);
-        finalurl[sizeof(finalurl)-1]='\0';
-        SetDlgItemTextCP(_this, IDC_urladr,finalurl);
-      }
-    }
-  } else {
-    CString info;
-    info.Format("Error while capturing URL\n(from %s)",url);
-    AfxMessageBox(info);
-  }
-#ifdef _WIN32
-  closesocket(_this->soc);
-#else
-  close(_this->soc);
-#endif
-  // Quitter
-  if (_this->m_hWnd) {
-    if (_this->dial.m_hWnd) {
-      ::SendMessage(_this->dial.m_hWnd,WM_CLOSE,0,0);
-    }
-  }
-  //_this->dial.EndDialog(IDOK);
-  return 0;
-}
-
 void CInsertUrl::Oncapt() 
 {
   // Demander un port d'écoute
   adr_prox[0]='\0';
   port_prox=0;
-  soc=catch_url_init_std_sized(&port_prox, adr_prox, sizeof(adr_prox));
-  if (soc != INVALID_SOCKET) {
+  CatchSession *session=catchSessionStart(adr_prox, sizeof(adr_prox), &port_prox);
+  if (session != NULL) {
     //
     char s[8192];
     sprintf(s,"Please TEMPORARILY set your browser's proxy preferences to:\r\n\r\nProxy's address:\r\n%s\r\nProxy's port:\r\n%d\r\n",adr_prox,port_prox);
     //
     dial.m_info=s;
-    // ECOUTER EN THREAD
-    AfxBeginThread(RunBackCatchServer,this);
+    dial.m_done=catchSessionDone(session);
     // AFFICHER INFOS
     {
       CWaitCursor wait;      // Afficher curseur sablier
-      if (dial.DoModal() != IDOK) {
+      dial.DoModal();
+    }
+    dial.m_done=NULL;
+    //
+    if (!catchSessionFinished(session)) {
+      // ABORT: whatever the worker brings back is discarded
+      (void) catchSessionAbort(session, 3000);
+    } else {
+      const char *url;
+      const char *data;
+      if (catchSessionResult(session, &url, &data)) {
+        char dest[HTS_URLMAXSIZE*2];
+        int i=0;
+        strcpybuff(dest,dest_path);
+        {
+          char* a;
+          while(a=strchr(dest,'\\')) *a='/';
+          structcheck(dest);
+        }
+        do {
+          sprintf(dest,"%s%s%d",(LPCTSTR)dest_path,"hts-post",i);
+          i++;
+        } while(fexist(dest));
+        {
+          FILE* fp=fopen(dest,"wb");
+          if (fp) {
+            fwrite(data,strlen(data),1,fp);
+            fclose(fp);
+          }
+        }
+        // former URL!
+        {
+          char finalurl[HTS_URLMAXSIZE*4+16];
+          inplace_escape_check_url(dest, sizeof(dest));
+          /* Both sources are HTS_URLMAXSIZE*2 and the token is 11 bytes; snprintf is the belt. */
+          _snprintf(finalurl,sizeof(finalurl)-1,"%s" POSTTOK "file:%s",url,dest);
+          finalurl[sizeof(finalurl)-1]='\0';
+          SetDlgItemTextCP(this, IDC_urladr,finalurl);
+        }
+      } else {
+        CString info;
+        info.Format("Error while capturing URL\n(from %s)",url);
+        AfxMessageBox(info);
       }
     }
-    //
+    catchSessionRelease(session);
   } else
     AfxMessageBox("Error!..",MB_SYSTEMMODAL);
 }
