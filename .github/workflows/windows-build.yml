@@ -65,6 +65,11 @@ jobs:
       # dependabot event, and the CVE gate needs a push.
       - name: Auto-merge and CVE gate cases
         run: python3 tools/test-automerge-gate.py
+      - name: Re-login pause and prompt cases
+        run: |
+          g++ -std=c++14 -Wall -Wextra -Werror -DRELOGIN_TEST -IWinHTTrack \
+            tools/relogin-test.cpp WinHTTrack/relogin.cpp -o "$RUNNER_TEMP/relogin-test"
+          "$RUNNER_TEMP/relogin-test"
       # The GUI only builds under MSVC, so --selftest cannot be rerun in review. This runs
       # the same winprofileCheckBindings() against the real writer, on the engine's table,
       # and counts every language's combo lists out of the engine's catalogs.
@@ -1335,6 +1340,10 @@ jobs:
           if ("$so" -notmatch 'url capture ok on 18 checks') {
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the URL capture check did not run every case'
+          }
+          if ("$so" -notmatch 'relogin ok on 20 checks') {
+            Write-Host "--- selftest stdout ---`n$so"
+            throw 'the re-login check did not run every case'
           }
           # The screenshot walk shoots one state per control, so only this pins the rest.
           if ("$so" -notmatch 'dark glyph states ok on 13 checks') {

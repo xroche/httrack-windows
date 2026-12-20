@@ -718,14 +718,15 @@ void Cinprogress::OnPause()
   //else
   //  m=IDOK;
   //if (m==IDOK) {
-	int paused;
 	{
 		WhttOptGuard guard;
-		httrackp *const opt = guard.live();
-		if (opt == NULL)
+		if (guard.live() == NULL)
 			return;
-		paused = hts_setpause(opt, !hts_setpause(opt, -1));
 	}
+	/* The user's flag, not the engine's: a re-login may hold the engine paused too. */
+	const BOOL paused = !WhttUserPause();
+
+	WhttSetUserPause(paused);
 	CMenu* m;
 	if (m = AfxGetApp()->GetMainWnd()->GetMenu()) {
 		if (paused)
@@ -1074,7 +1075,6 @@ LRESULT Cinprogress::DragDropText(WPARAM wParam,LPARAM lParam) {
     else {
       CString aff=LANG(LANG_DIAL12);
       if (AfxMessageBox(aff+st,MB_SYSTEMMODAL|MB_YESNO|MB_ICONQUESTION)==IDYES) {
-        int pause=0;
         BOOL added=FALSE;
         char** tab=CEasyDropTarget::StringToArray(st);
         {
@@ -1082,8 +1082,7 @@ LRESULT Cinprogress::DragDropText(WPARAM wParam,LPARAM lParam) {
           httrackp *const opt = guard.live();
           if (tab != NULL && opt != NULL && hts_addurl(opt, tab)) {
             added=TRUE;
-            if (pause=hts_setpause(opt, -1))
-              hts_setpause(opt, 0);      // enlever pause
+            hts_setpause(opt, 0);      // enlever pause
           }
         }
         if (added) {
@@ -1110,12 +1109,7 @@ LRESULT Cinprogress::DragDropText(WPARAM wParam,LPARAM lParam) {
             }
             AfxMessageBox(LANG(LANG_DIAL13));
           }
-          {
-            WhttOptGuard guard;
-            httrackp *const opt = guard.live();
-            if (opt != NULL)
-              hts_setpause(opt, pause);      // remettre pause éventuelle
-          }
+          WhttApplyPause();      // remettre pause éventuelle
         } else {
           AfxMessageBox(LANG(LANG_DIAL13));
         }

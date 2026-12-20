@@ -315,6 +315,17 @@ typedef enum {
    WHTT_STOP_ABORTED when this ask escalated. */
 WhttMirrorStop RequestMirrorStop();
 
+/* Sets the user's own Pause and applies it, keeping any re-login pause. UI thread.
+   Returns whether the engine is now paused. */
+BOOL WhttSetUserPause(BOOL on);
+
+/* Is the user's own Pause on? */
+BOOL WhttUserPause();
+
+/* Pauses the running mirror when the user or an open re-login browser holds it, and
+   resumes it otherwise. */
+void WhttApplyPause();
+
 /* The decision both session-end handlers share: ask at most once per mirror, and never
    wait. bEnding is our answer at WM_QUERYENDSESSION, then WM_ENDSESSION's flag: a
    cancellation reaching us first asks nothing, one arriving after leaves the mirror stopping.

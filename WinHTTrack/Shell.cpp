@@ -64,6 +64,7 @@ static char THIS_FILE[] = __FILE__;
 // PATCH-->
 #include "about.h"
 #include "cookie-file.h"
+#include "relogin.h"
 #include "infoend.h"
 
 // flag de termination
@@ -142,6 +143,10 @@ char WIZ_reponse[WIZ_QUESTION_SIZE];
 
 httrackp *global_opt = NULL;
 
+/* The re-login state, under its own leaf lock: no other lock is taken inside it. */
+static CRITICAL_SECTION WhttReloginLock;
+static ReloginTracker WhttRelogin;
+
 /* The newest mirror WhttMirrorBegin() started. */
 static volatile LONG WhttMirrorGen = 0;
 static volatile LONG WhttMirrorFinishes = 0;
@@ -153,6 +158,9 @@ LONG WhttMirrorBegin() {
   WHTT_LOCK();
   gen = InterlockedIncrement(&WhttMirrorGen);
   termine=termine_requested=shell_terminated=soft_term_requested=0;
+  EnterCriticalSection(&WhttReloginLock);
+  WhttRelogin.Reset();
+  LeaveCriticalSection(&WhttReloginLock);
   /* A mirror given up on never writes one, so the end panel must not show the last. */
   HTTRACK_result = HTTRACK_NO_RESULT;
   WHTT_UNLOCK();
@@ -198,6 +206,7 @@ static LONG WhttOptFrees = 0;   /* under WhttOptLock */
 
 // see Shell.h
 void WhttOptInit() {
+  InitializeCriticalSection(&WhttReloginLock);
   InitializeCriticalSection(&WhttOptLock);
   InitializeCriticalSection(&WhttOptReleaseLock);
 }
@@ -446,8 +455,52 @@ BOOL LaunchMirror() {
   return TRUE;
 }
 
+// see Shell.h
+BOOL WhttUserPause() {
+  BOOL on;
+
+  EnterCriticalSection(&WhttReloginLock);
+  on = WhttRelogin.UserPause();
+  LeaveCriticalSection(&WhttReloginLock);
+  return on;
+}
+
+// see Shell.h
+void WhttApplyPause() {
+  bool pause;
+
+  EnterCriticalSection(&WhttReloginLock);
+  pause = WhttRelogin.ShouldPause();
+  LeaveCriticalSection(&WhttReloginLock);
+  WhttOptGuard guard;
+  httrackp *const opt = guard.live();
+  if (opt != NULL)
+    hts_setpause(opt, pause ? 1 : 0);
+}
+
+// see Shell.h
+BOOL WhttSetUserPause(BOOL on) {
+  bool pause;
+
+  EnterCriticalSection(&WhttReloginLock);
+  WhttRelogin.SetUserPause(on != FALSE);
+  pause = WhttRelogin.ShouldPause();
+  LeaveCriticalSection(&WhttReloginLock);
+  WhttOptGuard guard;
+  httrackp *const opt = guard.live();
+  if (opt == NULL)
+    return FALSE;
+  hts_setpause(opt, pause ? 1 : 0);
+  return pause;
+}
+
 /* The Cancel button's stop, minus its confirmation. */
 WhttMirrorStop RequestMirrorStop() {
+  /* A stop must not wait on a pause, whoever holds it. */
+  EnterCriticalSection(&WhttReloginLock);
+  WhttRelogin.SetUserPause(false);
+  WhttRelogin.SpendAll();
+  LeaveCriticalSection(&WhttReloginLock);
   WhttOptGuard guard;
   httrackp *const opt = guard.live();
   if (opt == NULL)

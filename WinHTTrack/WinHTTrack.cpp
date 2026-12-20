@@ -52,6 +52,7 @@ Please visit our Website: http://www.httrack.com
 #include "browser-login.h"
 #include "cookie-file.h"
 #include "catch-session.h"
+#include "relogin.h"
 #include "version.h"
 
 #include <shlwapi.h>   /* AssocQueryStringA, for what the shell resolves .whtt to */
@@ -1164,6 +1165,23 @@ BOOL CWinHTTrackApp::InitInstance()
         ExitProcess(3);
       }
       printf("url capture ok on %d checks\n", nchecks);
+    }
+    /* Same cases as tools/relogin-test.cpp. */
+    {
+      char err[256];
+      const int nchecks = reloginCheckCases(err, sizeof(err));
+
+      if (nchecks == 0) {
+        fprintf(stderr, "FATAL: relogin: %s\n", err);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      if (nchecks != 20) {
+        fprintf(stderr, "FATAL: relogin ran %d checks, expected 20\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("relogin ok on %d checks\n", nchecks);
     }
     /* Nothing but a run on a real Windows sees a lost export or a stale copy beside the
        exe. Whether a WebView2 runtime is installed is printed rather than required, so
