@@ -55,18 +55,14 @@ ReloginTracker::Entry *ReloginTracker::Find(const char *bundle) {
   return NULL;
 }
 
-ReloginDecision ReloginTracker::OnChallenge(const char *bundle, bool trigger) {
-  return OnChallenge(bundle, trigger, "", NULL);
-}
-
-ReloginDecision ReloginTracker::OnChallenge(const char *bundle, bool trigger,
-                                            const char *open, const char *login) {
+ReloginDecision ReloginTracker::OnChallenge(const char *bundle, const char *open,
+                                            const char *login) {
   ReloginDecision d = {false, false};
   Entry *e;
 
   if (login == NULL)
     login = "";
-  if (bundle == NULL || !trigger || strlen(bundle) >= RELOGIN_NAME_MAX)
+  if (bundle == NULL || strlen(bundle) >= RELOGIN_NAME_MAX)
     return d;
   e = Find(bundle);
   if (e != NULL) {
@@ -109,19 +105,25 @@ void ReloginTracker::Spend(const char *bundle) {
     e->state = Spent;
 }
 
-void ReloginTracker::SpendAll() {
+void ReloginTracker::Stop() {
   for (size_t i = 0; i < count; i++)
     entries[i].state = Spent;
+  userPause = false;
+  reloadHold = false;
 }
 
-bool ReloginTracker::ShouldPause() const {
-  if (userPause || reloadHold)
+bool ReloginTracker::ReloginHolds() const {
+  if (reloadHold)
     return true;
   for (size_t i = 0; i < count; i++) {
     if (entries[i].state == Prompting)
       return true;
   }
   return false;
+}
+
+bool ReloginTracker::ShouldPause() const {
+  return userPause || ReloginHolds();
 }
 
 /* Copies the N bytes at S and then the string T into OUT. FALSE when they do not fit. */
@@ -233,88 +235,99 @@ int reloginCheckCases(char *err, size_t err_size) {
   int n = 0;
 
   t.Reset();
-  d = t.OnChallenge(NULL, true);
+  d = t.OnChallenge(NULL);
   RELOGIN_CHECK(!d.pause && !d.prompt, "no bundle continues");
-  d = t.OnChallenge("a.example", false);
-  RELOGIN_CHECK(!d.pause && !d.prompt, "no trigger continues");
   RELOGIN_CHECK(!t.ShouldPause(), "an ignored challenge holds no pause");
 
-  d = t.OnChallenge("a.example", true);
+  d = t.OnChallenge("a.example");
   RELOGIN_CHECK(d.pause && d.prompt, "the first wall prompts");
-  d = t.OnChallenge("a.example", true);
+  d = t.OnChallenge("a.example");
   RELOGIN_CHECK(d.pause && !d.prompt, "a second wall waits for the open browser");
   RELOGIN_CHECK(t.ShouldPause(), "an open browser holds the pause");
 
-  d = t.OnChallenge("b.example", true);
+  d = t.OnChallenge("b.example");
   RELOGIN_CHECK(d.pause && d.prompt, "another bundle prompts on its own");
   t.Spend("a.example");
   RELOGIN_CHECK(t.ShouldPause(), "the other open browser still holds the pause");
   t.Spend("b.example");
   RELOGIN_CHECK(!t.ShouldPause(), "spent bundles hold no pause");
 
-  d = t.OnChallenge("a.example", true);
+  d = t.OnChallenge("a.example");
   RELOGIN_CHECK(!d.pause && !d.prompt, "a spent bundle continues, so no loop");
 
   t.SetUserPause(true);
-  RELOGIN_CHECK(t.ShouldPause(), "the user pause holds");
-  d = t.OnChallenge("c.example", true);
+  RELOGIN_CHECK(t.ShouldPause() && !t.ReloginHolds(), "the user pause holds, alone");
+  d = t.OnChallenge("c.example");
   t.Spend("c.example");
   RELOGIN_CHECK(t.ShouldPause() && t.UserPause(), "a re-login keeps the user pause");
   t.SetUserPause(false);
   RELOGIN_CHECK(!t.ShouldPause(), "releasing the user pause resumes");
 
   t.SetReloadHold(true);
-  RELOGIN_CHECK(t.ShouldPause(), "a reload not yet applied holds the pause");
+  RELOGIN_CHECK(t.ShouldPause() && t.ReloginHolds(), "a reload not yet applied holds the pause");
   t.SetReloadHold(false);
 
-  d = t.OnChallenge("d.example", true);
-  t.SpendAll();
-  RELOGIN_CHECK(!t.ShouldPause(), "a stop spends every open browser");
-  d = t.OnChallenge("d.example", true);
+  d = t.OnChallenge("d.example");
+  t.SetUserPause(true);
+  t.SetReloadHold(true);
+  t.Stop();
+  RELOGIN_CHECK(!t.ShouldPause() && !t.UserPause(), "a stop drops every hold");
+  d = t.OnChallenge("d.example");
   RELOGIN_CHECK(!d.pause, "a bundle spent by a stop continues");
 
   memset(name, 'x', RELOGIN_NAME_MAX);
   name[RELOGIN_NAME_MAX] = '\0';
-  d = t.OnChallenge(name, true);
+  d = t.OnChallenge(name);
   RELOGIN_CHECK(!d.pause, "an over-long name never pauses");
 
   t.Reset();
   for (int i = 0; i < RELOGIN_MAX_BUNDLES; i++) {
     snprintf(name, sizeof(name), "b%d", i);
-    d = t.OnChallenge(name, true);
+    d = t.OnChallenge(name);
     t.Spend(name);
   }
   RELOGIN_CHECK(d.prompt, "the last tracked bundle still prompts");
-  d = t.OnChallenge("one-too-many", true);
+  d = t.OnChallenge("one-too-many");
   RELOGIN_CHECK(!d.pause && !d.prompt, "a bundle past the table continues");
 
+  t.SetUserPause(true);
+  t.SetReloadHold(true);
   t.Reset();
   RELOGIN_CHECK(!t.ShouldPause() && !t.UserPause(), "a reset clears everything");
-  d = t.OnChallenge("a.example", true);
+  d = t.OnChallenge("a.example");
   RELOGIN_CHECK(d.prompt, "a new mirror prompts again");
+  d = t.OnChallenge("b.example");
+  t.Spend("b.example");
+  RELOGIN_CHECK(t.ShouldPause(), "an earlier open browser holds past a later spent one");
 
   {
     static ReloginPrompt p;
     static char longUrl[RELOGIN_URL_MAX + 1];
 
     t.Reset();
-    t.OnChallenge("a.example", true, "https://a.example/login", "https://a.example/login");
-    t.OnChallenge("a.example", true, "https://a.example/other", NULL);
-    t.OnChallenge("b.example", true, "https://b.example/signin", NULL);
+    t.OnChallenge("z.example", "https://z.example/");
+    t.TakePrompt(&p);
+    t.Reset();
+    t.OnChallenge("a.example", "https://a.example/login", "https://a.example/signin");
+    t.OnChallenge("a.example", "https://a.example/other", NULL);
+    t.OnChallenge("b.example", "https://b.example/signin", NULL);
     RELOGIN_CHECK(t.TakePrompt(&p) && strcmp(p.bundle, "a.example") == 0 &&
                   strcmp(p.open, "https://a.example/login") == 0 &&
-                  strcmp(p.login, "https://a.example/login") == 0,
+                  strcmp(p.login, "https://a.example/signin") == 0,
                   "the first prompt keeps the first wall's page and the login line");
     RELOGIN_CHECK(t.TakePrompt(&p) && strcmp(p.bundle, "b.example") == 0 &&
                   p.login[0] == '\0', "a bundle with no login line takes an empty one");
     RELOGIN_CHECK(!t.TakePrompt(&p), "a prompt is taken once");
-    t.SpendAll();
-    RELOGIN_CHECK(!t.TakePrompt(&p), "a spent prompt is never taken");
+    t.OnChallenge("c.example", "https://c.example/");
+    t.Spend("c.example");
+    RELOGIN_CHECK(!t.TakePrompt(&p), "a prompt spent before it was taken never opens");
 
     memset(longUrl, 'x', RELOGIN_URL_MAX);
     longUrl[RELOGIN_URL_MAX] = '\0';
-    d = t.OnChallenge("c.example", true, longUrl, NULL);
+    d = t.OnChallenge("d.example", longUrl, NULL);
     RELOGIN_CHECK(!d.pause && !t.TakePrompt(&p), "a page that does not fit continues");
+    d = t.OnChallenge("e.example", "https://e.example/", longUrl);
+    RELOGIN_CHECK(!d.pause && !t.TakePrompt(&p), "a login line that does not fit continues");
   }
 
   {
@@ -345,7 +358,7 @@ int reloginCheckCases(char *err, size_t err_size) {
                                      sizeof(out));
 
       RELOGIN_CHECK(open[i].want == NULL ? !ok : ok && strcmp(out, open[i].want) == 0,
-                    open[i].location);
+                    open[i].url);
     }
     RELOGIN_CHECK(!reloginOpenUrl("https://a.example/", "/login", false, out, 20),
                   "an address that does not fit is refused");

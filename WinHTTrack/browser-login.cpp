@@ -324,44 +324,18 @@ static CString ansiOf(const char *text) {
 }
 
 // see browser-login.h
+const BrowserLoginHarvest &harvest,
 BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest,
                                               BrowserLoginBundleMode mode,
-                                              const CString &folder) {
+                                              const CString &folder, const char *url,
+                                              const char *login) {
   const BOOL dryRun = mode == BrowserLoginCheckOnly;
   BrowserLoginBundleInfo info;
   /* The cookies are UTF-8 as the DLL gave them, and the rest is in the ANSI codepage. */
   const CString paste = browserLoginPasteText(harvest.cookies, &info.dropped);
   const CString agent = browserLoginUtf8(harvest.userAgent);
-  const CString url = browserLoginUtf8(browserLoginSafeUrl(harvest.finalUrl));
+  const CString landed = browserLoginUtf8(browserLoginSafeUrl(harvest.finalUrl));
   const CString dir = dryRun ? CString() : browserLoginUtf8(folder);
-  const CString hosts = browserLoginHostList(harvest.pages);
-  hts_paste_result result;
-
-  memset(&result, 0, sizeof(result));
-  result.size = sizeof(result);
-  /* The engine writes into the folder but does not create it. */
-  if (!dir.IsEmpty())
-    structcheck_utf8(dir + "/");
-  info.ok = hts_bundle_from_paste_hosts_checked(paste, dir, agent, url, hosts,
-                                                browserLoginPasteFlags(dryRun),
-                                                &result)
-    ? TRUE : FALSE;
-  info.name = result.name;
-  info.url = ansiOf(result.url);
-  info.error = ansiOf(result.error);
-  info.cookies = result.cookies;
-  info.dropped += result.dropped;
-  return info;
-}
-
-// see browser-login.h
-BrowserLoginBundleInfo browserLoginRewriteBundle(const BrowserLoginHarvest &harvest,
-                                                 const char *url, const char *login,
-                                                 const CString &folder) {
-  BrowserLoginBundleInfo info;
-  const CString paste = browserLoginPasteText(harvest.cookies, &info.dropped);
-  const CString agent = browserLoginUtf8(harvest.userAgent);
-  const CString dir = browserLoginUtf8(folder);
   const CString hosts = browserLoginHostList(harvest.pages);
   hts_bundle_args args;
   hts_paste_result result;
@@ -371,12 +345,15 @@ BrowserLoginBundleInfo browserLoginRewriteBundle(const BrowserLoginHarvest &harv
   args.paste = paste;
   args.folder = dir;
   args.agent = agent;
-  args.url = url;
+  args.url = url != NULL ? url : (LPCSTR) landed;
   args.hosts = hosts;
-  args.flags = browserLoginPasteFlags(FALSE);
+  args.flags = browserLoginPasteFlags(dryRun);
   args.login = login;
   memset(&result, 0, sizeof(result));
   result.size = sizeof(result);
+  /* The engine writes into the folder but does not create it. */
+  if (!dir.IsEmpty())
+    structcheck_utf8(dir + "/");
   info.ok = hts_bundle_write(&args, &result) ? TRUE : FALSE;
   info.name = result.name;
   info.url = ansiOf(result.url);

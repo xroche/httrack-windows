@@ -80,6 +80,7 @@ public:
   void PollReloginReload();
   CStringArray m_liveApplied;        // the live options as the engine last took them
   BOOL m_reloginBusy;                // a re-login browser is open
+  ReloginPrompt m_reloginPrompt;     // the re-login OnRelogin() is handling
   BOOL m_reloadWaiting;              // the engine has a re-login reload to apply
   unsigned int m_reloadTarget;       // the reload count that means it did
   DWORD m_reloadSince;               // when the last reload was asked

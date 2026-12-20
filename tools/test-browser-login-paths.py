@@ -435,8 +435,8 @@ def main():
     if (
         "const BOOL dryRun = mode == BrowserLoginCheckOnly;" not in login
         or not re.search(
-            r"hts_bundle_from_paste_hosts_checked\(paste, dir, agent, url, hosts,\s*"
-            r"browserLoginPasteFlags\(dryRun\),\s*&result\)",
+            r"args\.flags = browserLoginPasteFlags\(dryRun\);(?:.|\n)*?"
+            r"hts_bundle_write\(&args, &result\)",
             login,
         )
         or "hts_bundle_from_paste(" in login

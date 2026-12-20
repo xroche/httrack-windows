@@ -2,7 +2,7 @@
    Copyright (C) 2026 Xavier Roche and other contributors
 
    Runs the --selftest cases of WinHTTrack/relogin.cpp off Windows, as the encoding job does:
-   g++ -std=c++14 -Wall -Wextra -Werror -DRELOGIN_TEST -IWinHTTrack
+   g++ -std=c++14 -Wall -Wextra -Werror -IWinHTTrack
      tools/relogin-test.cpp WinHTTrack/relogin.cpp && ./a.out */
 
 #include <stdio.h>

@@ -143,9 +143,10 @@ char WIZ_reponse[WIZ_QUESTION_SIZE];
 
 httrackp *global_opt = NULL;
 
-/* The re-login state, under its own leaf lock: no other lock is taken inside it. */
+/* The re-login state. Leaf lock: take no other lock inside it. */
 static CRITICAL_SECTION WhttReloginLock;
 static ReloginTracker WhttRelogin;
+static HWND WhttReloginWindow = NULL;
 
 /* The newest mirror WhttMirrorBegin() started. */
 static volatile LONG WhttMirrorGen = 0;
@@ -466,6 +467,16 @@ BOOL WhttUserPause() {
 }
 
 // see Shell.h
+BOOL WhttReloginHolds() {
+  BOOL on;
+
+  EnterCriticalSection(&WhttReloginLock);
+  on = WhttRelogin.ReloginHolds();
+  LeaveCriticalSection(&WhttReloginLock);
+  return on;
+}
+
+// see Shell.h
 void WhttApplyPause() {
   bool pause;
 
@@ -479,6 +490,28 @@ void WhttApplyPause() {
 }
 
 // see Shell.h
+void WhttResumeOrphanPause() {
+  bool pause;
+
+  EnterCriticalSection(&WhttReloginLock);
+  pause = WhttRelogin.ShouldPause();
+  LeaveCriticalSection(&WhttReloginLock);
+  if (pause)
+    return;
+  WhttOptGuard guard;
+  httrackp *const opt = guard.live();
+  if (opt != NULL && hts_setpause(opt, -1))
+    hts_setpause(opt, 0);
+}
+
+// see Shell.h
+void WhttReloginSetWindow(HWND w) {
+  EnterCriticalSection(&WhttReloginLock);
+  WhttReloginWindow = w;
+  LeaveCriticalSection(&WhttReloginLock);
+}
+
+// see Shell.h
 BOOL WhttReloginTake(ReloginPrompt *out) {
   bool taken;
 
@@ -489,13 +522,19 @@ BOOL WhttReloginTake(ReloginPrompt *out) {
 }
 
 // see Shell.h
-void WhttReloginDone(const char *bundle, BOOL reloading) {
+void WhttReloginGiveUp(const char *bundle) {
   EnterCriticalSection(&WhttReloginLock);
   WhttRelogin.Spend(bundle);
-  if (reloading)
-    WhttRelogin.SetReloadHold(true);
   LeaveCriticalSection(&WhttReloginLock);
   WhttApplyPause();
+}
+
+// see Shell.h
+void WhttReloginReloading(const char *bundle) {
+  EnterCriticalSection(&WhttReloginLock);
+  WhttRelogin.Spend(bundle);
+  WhttRelogin.SetReloadHold(true);
+  LeaveCriticalSection(&WhttReloginLock);
 }
 
 // see Shell.h
@@ -507,28 +546,18 @@ void WhttReloginReloaded() {
 }
 
 // see Shell.h
-BOOL WhttSetUserPause(BOOL on) {
-  bool pause;
-
+void WhttSetUserPause(BOOL on) {
   EnterCriticalSection(&WhttReloginLock);
   WhttRelogin.SetUserPause(on != FALSE);
-  pause = WhttRelogin.ShouldPause();
   LeaveCriticalSection(&WhttReloginLock);
-  WhttOptGuard guard;
-  httrackp *const opt = guard.live();
-  if (opt == NULL)
-    return FALSE;
-  hts_setpause(opt, pause ? 1 : 0);
-  return pause;
+  WhttApplyPause();
 }
 
 /* The Cancel button's stop, minus its confirmation. */
 WhttMirrorStop RequestMirrorStop() {
-  /* A stop must not wait on a pause, whoever holds it. */
+  /* A stop never waits on a pause. */
   EnterCriticalSection(&WhttReloginLock);
-  WhttRelogin.SetUserPause(false);
-  WhttRelogin.SetReloadHold(false);
-  WhttRelogin.SpendAll();
+  WhttRelogin.Stop();
   LeaveCriticalSection(&WhttReloginLock);
   WhttOptGuard guard;
   httrackp *const opt = guard.live();
@@ -1186,36 +1215,38 @@ static BOOL WhttCallbackIsStale(t_hts_callbackarg *carg) {
 }
 
 /* Pauses the crawl for a re-login when a bundle's site sends it to a login page or a
-   bot check. Crawl thread: it only records the ask and posts it to the progress window. */
+   bot check. It runs on the crawl thread, so it only posts the ask. */
 static hts_challenge_action __cdecl httrackengine_challenge(t_hts_callbackarg *carg,
                                                            httrackp *opt,
                                                            const hts_challenge *c) {
   const bool bot = c->reason == HTS_CHALLENGE_BOT;
   char page[RELOGIN_URL_MAX];
-  ReloginDecision d;
-  HWND w;
+  ReloginDecision d = {false, false};
+  BOOL posted = FALSE;
 
-  if (WhttCallbackIsStale(carg) || c->bundle == NULL ||
-      !(c->hits_login || c->looks_like_login || bot) ||
+  if (c->bundle == NULL || !(c->hits_login || c->looks_like_login || bot) ||
       !reloginOpenUrl(c->url, c->location, bot, page, sizeof(page)))
     return HTS_CHALLENGE_CONTINUE;
+  /* Checked under the lock, so a new mirror's Reset() cannot slip in between. */
   EnterCriticalSection(&WhttReloginLock);
-  d = WhttRelogin.OnChallenge(c->bundle, true, page, c->login);
-  LeaveCriticalSection(&WhttReloginLock);
-  if (d.prompt) {
-    w = inprogress != NULL ? inprogress->m_hWnd : NULL;
-    /* Nobody would ever answer, so give the bundle up rather than wait for ever. */
-    if (w == NULL || !::PostMessage(w, wm_Relogin, 0, 0)) {
-      EnterCriticalSection(&WhttReloginLock);
-      WhttRelogin.Spend(c->bundle);
-      LeaveCriticalSection(&WhttReloginLock);
-      hts_log_print(opt, LOG_WARNING, "Login for %s expired, and no window can ask for it",
-                    c->bundle);
-      return HTS_CHALLENGE_CONTINUE;
+  if (!WhttCallbackIsStale(carg)) {
+    d = WhttRelogin.OnChallenge(c->bundle, page, c->login);
+    /* No window can answer, so give up this bundle. */
+    if (d.prompt) {
+      posted = WhttReloginWindow != NULL &&
+               ::PostMessage(WhttReloginWindow, wm_Relogin, 0, 0);
+      if (!posted) {
+        WhttRelogin.Spend(c->bundle);
+        d.pause = false;
+      }
     }
-    hts_log_print(opt, LOG_NOTICE, "Login for %s expired at %s, asking to log in again",
-                  c->bundle, page);
   }
+  LeaveCriticalSection(&WhttReloginLock);
+  if (d.prompt)
+    hts_log_print(opt, d.pause ? LOG_NOTICE : LOG_WARNING,
+                  d.pause ? "Login for %s expired, asking to log in again"
+                          : "Login for %s expired, and no window can ask for it",
+                  c->bundle);
   return d.pause ? HTS_CHALLENGE_PAUSE : HTS_CHALLENGE_CONTINUE;
 }
 EXECUTION_STATE (WINAPI * SetThreadExecutionState_)(IN EXECUTION_STATE) = NULL;

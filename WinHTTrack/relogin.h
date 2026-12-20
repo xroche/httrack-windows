@@ -47,7 +47,7 @@ Please visit our Website: http://www.httrack.com
 /* An address a re-login keeps holds fewer bytes than this. */
 #define RELOGIN_URL_MAX 2048
 
-/* The browser the user interface owes for one bundle. */
+/* A browser the user interface must open for one bundle. */
 struct ReloginPrompt {
   char bundle[RELOGIN_NAME_MAX];
   char open[RELOGIN_URL_MAX];   /* the page the browser opens */
@@ -66,19 +66,14 @@ class ReloginTracker {
  public:
   ReloginTracker();
 
-  /* Forgets everything, at the start of each mirror. */
   void Reset();
 
-  /* A challenge came for BUNDLE, the covering bundle's name or NULL. TRIGGER says that
-     the answer is a login wall or a bot challenge. Only the first challenge of a bundle
-     prompts. Later ones pause while that browser is open, and continue once the bundle
-     is spent. */
-  ReloginDecision OnChallenge(const char *bundle, bool trigger);
-
-  /* As above, and a prompt also keeps OPEN, the page to open, and LOGIN, the bundle's
-     login line or NULL, for TakePrompt(). A prompt whose OPEN does not fit continues. */
-  ReloginDecision OnChallenge(const char *bundle, bool trigger, const char *open,
-                              const char *login);
+  /* A login wall or a bot check came for BUNDLE, the covering bundle's name. The first
+     one prompts, keeping OPEN, the page to open, and LOGIN, the bundle's login line or
+     NULL, for TakePrompt(). Later ones pause while that browser is open, and continue
+     once the bundle is spent by Spend(). */
+  ReloginDecision OnChallenge(const char *bundle, const char *open = "",
+                              const char *login = NULL);
 
   /* Copies the oldest prompt not yet taken into OUT and marks it taken. FALSE when none
      is waiting. */
@@ -89,8 +84,8 @@ class ReloginTracker {
      is what ends the loop. */
   void Spend(const char *bundle);
 
-  /* Spends every bundle with an open browser, for a Stop. */
-  void SpendAll();
+  /* A Stop: spends every bundle and drops every hold, so the crawl never waits. */
+  void Stop();
 
   /* The user's own Pause, kept apart so a re-login never resumes it. */
   void SetUserPause(bool on) { userPause = on; }
@@ -99,8 +94,11 @@ class ReloginTracker {
   /* Holds the pause from the end of a re-login until the engine applied its reload. */
   void SetReloadHold(bool on) { reloadHold = on; }
 
-  /* Should the engine stay paused: a user pause, a browser still open, or a reload the
-     engine has not applied yet? */
+  /* Does a re-login hold the pause: a browser still open, or a reload the engine has
+     not applied yet? */
+  bool ReloginHolds() const;
+
+  /* Should the engine stay paused: a user pause, or a re-login hold? */
   bool ShouldPause() const;
 
  private:

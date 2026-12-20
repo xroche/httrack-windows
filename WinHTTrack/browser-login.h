@@ -181,18 +181,14 @@ enum BrowserLoginBundleMode {
   BrowserLoginWriteFile
 };
 
-/* Has the engine make the login bundle of HARVEST for the address the browser landed
-   on, and write it into FOLDER in BrowserLoginWriteFile mode. */
+/* Has the engine make the login bundle of HARVEST, and write it into FOLDER in
+   BrowserLoginWriteFile mode. URL, in UTF-8, names the bundle, and NULL means the
+   address the browser landed on. LOGIN is the bundle's login line in UTF-8, or NULL. */
 BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest,
                                               BrowserLoginBundleMode mode,
-                                              const CString &folder);
-
-/* Has the engine rewrite the login bundle of HARVEST in FOLDER after a re-login. URL is
-   the project address that names the bundle and LOGIN its login line or NULL, both in
-   UTF-8. Needs hts_has_feature("bundle-login"). */
-BrowserLoginBundleInfo browserLoginRewriteBundle(const BrowserLoginHarvest &harvest,
-                                                 const char *url, const char *login,
-                                                 const CString &folder);
+                                              const CString &folder,
+                                              const char *url = NULL,
+                                              const char *login = NULL);
 
 /* TRANSLATED, or ENGLISH when the catalog does not carry the key. LANGSEL() answers an
    empty string for a key it does not know, and an empty message box tells nobody

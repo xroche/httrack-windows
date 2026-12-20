@@ -72,6 +72,8 @@ Please visit our Website: http://www.httrack.com
 // test 
 #define wm_WizRequest2 (WM_USER + 102)
 #define wm_WizRequest3 (WM_USER + 103)
+/* The challenge hook asks the progress window for a re-login. */
+#define wm_Relogin (WM_USER + 104)
 
 // Wizard question/answer: the question can be a whole URL, which the engine bounds at HTS_URLMAXSIZE*2.
 #define WIZ_QUESTION_SIZE (HTS_URLMAXSIZE * 2)
@@ -316,29 +318,37 @@ typedef enum {
    WHTT_STOP_ABORTED when this ask escalated. */
 WhttMirrorStop RequestMirrorStop();
 
-/* Sets the user's own Pause and applies it, keeping any re-login pause. UI thread.
-   Returns whether the engine is now paused. */
-BOOL WhttSetUserPause(BOOL on);
+/* Sets the user's own Pause and applies it, keeping any re-login hold. UI thread. */
+void WhttSetUserPause(BOOL on);
 
 /* Is the user's own Pause on? */
 BOOL WhttUserPause();
 
-/* Pauses the running mirror when the user or an open re-login browser holds it, and
-   resumes it otherwise. */
+/* Does a re-login hold the pause, with a browser open or a reload not yet applied? */
+BOOL WhttReloginHolds();
+
+/* Pauses the running mirror when the user or a re-login holds it, and resumes it
+   otherwise. */
 void WhttApplyPause();
+
+/* Resumes a mirror the engine left paused with no holder. The engine pauses after the
+   challenge hook returns, so a resume asked meanwhile is lost. UI thread, on a timer. */
+void WhttResumeOrphanPause();
+
+/* Says which window the challenge hook posts wm_Relogin to, or NULL for none. */
+void WhttReloginSetWindow(HWND w);
 
 /* Takes the oldest re-login the challenge hook asked for. UI thread. */
 BOOL WhttReloginTake(ReloginPrompt *out);
 
-/* Ends the re-login of BUNDLE so the crawl never asks again for it. RELOADING keeps the
-   crawl paused until WhttReloginReloaded(). Applies the pause. */
-void WhttReloginDone(const char *bundle, BOOL reloading);
+/* Gives up the re-login of BUNDLE: the crawl never asks for it again, and resumes. */
+void WhttReloginGiveUp(const char *bundle);
+
+/* Ends the re-login of BUNDLE, and keeps the crawl paused until WhttReloginReloaded(). */
+void WhttReloginReloading(const char *bundle);
 
 /* The engine applied the reload, or the wait for it gave up. Applies the pause. */
 void WhttReloginReloaded();
-
-/* The message the challenge hook posts to the progress window for a re-login. */
-#define wm_Relogin (WM_USER + 5)
 
 /* The decision both session-end handlers share: ask at most once per mirror, and never
    wait. bEnding is our answer at WM_QUERYENDSESSION, then WM_ENDSESSION's flag: a

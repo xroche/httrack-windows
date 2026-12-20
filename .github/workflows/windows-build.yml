@@ -65,9 +65,10 @@ jobs:
       # dependabot event, and the CVE gate needs a push.
       - name: Auto-merge and CVE gate cases
         run: python3 tools/test-automerge-gate.py
+      # The GUI only builds under MSVC, so this runs the pure re-login logic on Linux.
       - name: Re-login pause and prompt cases
         run: |
-          g++ -std=c++14 -Wall -Wextra -Werror -DRELOGIN_TEST -IWinHTTrack \
+          g++ -std=c++14 -Wall -Wextra -Werror -IWinHTTrack \
             tools/relogin-test.cpp WinHTTrack/relogin.cpp -o "$RUNNER_TEMP/relogin-test"
           "$RUNNER_TEMP/relogin-test"
       # The GUI only builds under MSVC, so --selftest cannot be rerun in review. This runs
@@ -1341,7 +1342,7 @@ jobs:
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the URL capture check did not run every case'
           }
-          if ("$so" -notmatch 'relogin ok on 43 checks') {
+          if ("$so" -notmatch 'relogin ok on 44 checks') {
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the re-login check did not run every case'
           }
