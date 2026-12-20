@@ -324,7 +324,6 @@ static CString ansiOf(const char *text) {
 }
 
 // see browser-login.h
-const BrowserLoginHarvest &harvest,
 BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest,
                                               BrowserLoginBundleMode mode,
                                               const CString &folder, const char *url,
