@@ -1341,7 +1341,7 @@ jobs:
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the URL capture check did not run every case'
           }
-          if ("$so" -notmatch 'relogin ok on 20 checks') {
+          if ("$so" -notmatch 'relogin ok on 43 checks') {
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the re-login check did not run every case'
           }

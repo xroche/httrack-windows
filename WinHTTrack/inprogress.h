@@ -77,7 +77,12 @@ public:
   void StatsBuffer_cancel(int row);
   void StatsBuffer_info(int id);
   void StopTimer();
+  void PollReloginReload();
   CStringArray m_liveApplied;        // the live options as the engine last took them
+  BOOL m_reloginBusy;                // a re-login browser is open
+  BOOL m_reloadWaiting;              // the engine has a re-login reload to apply
+  unsigned int m_reloadTarget;       // the reload count that means it did
+  DWORD m_reloadSince;               // when the last reload was asked
 
   t_DrawnTransfer m_drawn[NStatsBuffer];  // what each row showed when painted, under WhttMutex
   CWnd* element[5][NStatsBuffer];    // ici 10=NStatsBuffer -- les éléments (status nom slide bouton)
@@ -252,6 +257,7 @@ public:
 	afx_msg HBRUSH OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor);
 	//}}AFX_MSG
   afx_msg LRESULT DragDropText(WPARAM wParam,LPARAM lParam);
+  afx_msg LRESULT OnRelogin(WPARAM wParam,LPARAM lParam);
   afx_msg BOOL OnToolTipNotify( UINT id, NMHDR * pNMHDR, LRESULT * pResult );
   //afx_msg LONG IconRestore(HWND,UINT,WPARAM,LPARAM);
   afx_msg void OnPause();

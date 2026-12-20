@@ -353,3 +353,35 @@ BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest
   info.dropped += result.dropped;
   return info;
 }
+
+// see browser-login.h
+BrowserLoginBundleInfo browserLoginRewriteBundle(const BrowserLoginHarvest &harvest,
+                                                 const char *url, const char *login,
+                                                 const CString &folder) {
+  BrowserLoginBundleInfo info;
+  const CString paste = browserLoginPasteText(harvest.cookies, &info.dropped);
+  const CString agent = browserLoginUtf8(harvest.userAgent);
+  const CString dir = browserLoginUtf8(folder);
+  const CString hosts = browserLoginHostList(harvest.pages);
+  hts_bundle_args args;
+  hts_paste_result result;
+
+  memset(&args, 0, sizeof(args));
+  args.size = sizeof(args);
+  args.paste = paste;
+  args.folder = dir;
+  args.agent = agent;
+  args.url = url;
+  args.hosts = hosts;
+  args.flags = browserLoginPasteFlags(FALSE);
+  args.login = login;
+  memset(&result, 0, sizeof(result));
+  result.size = sizeof(result);
+  info.ok = hts_bundle_write(&args, &result) ? TRUE : FALSE;
+  info.name = result.name;
+  info.url = ansiOf(result.url);
+  info.error = ansiOf(result.error);
+  info.cookies = result.cookies;
+  info.dropped += result.dropped;
+  return info;
+}

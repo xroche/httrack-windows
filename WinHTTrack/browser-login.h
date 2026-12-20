@@ -187,6 +187,13 @@ BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest
                                               BrowserLoginBundleMode mode,
                                               const CString &folder);
 
+/* Has the engine rewrite the login bundle of HARVEST in FOLDER after a re-login. URL is
+   the project address that names the bundle and LOGIN its login line or NULL, both in
+   UTF-8. Needs hts_has_feature("bundle-login"). */
+BrowserLoginBundleInfo browserLoginRewriteBundle(const BrowserLoginHarvest &harvest,
+                                                 const char *url, const char *login,
+                                                 const CString &folder);
+
 /* TRANSLATED, or ENGLISH when the catalog does not carry the key. LANGSEL() answers an
    empty string for a key it does not know, and an empty message box tells nobody
    anything, so every call site that cannot keep its own text goes through this. */

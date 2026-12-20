@@ -30,6 +30,7 @@ Please visit our Website: http://www.httrack.com
 #include "stdafx.h"
 #include "DarkMode.h"
 #include "Shell.h"
+#include "browser-login.h"
 #include "inprogress.h"
 #include "about.h"
 #include "iplog.h"
@@ -108,6 +109,10 @@ Cinprogress::Cinprogress()
 	: CPropertyPage(Cinprogress::IDD)
 {
   timer=0;
+  m_reloginBusy=FALSE;
+  m_reloadWaiting=FALSE;
+  m_reloadTarget=0;
+  m_reloadSince=0;
   m_tip[0]='\0';
   memset(element,0,sizeof(element));   // GetTip walks it, and OnInitDialog fills it later
   memset(m_drawn,0,sizeof(m_drawn));   // id 0: nothing to skip until a row is painted
@@ -284,6 +289,7 @@ BEGIN_MESSAGE_MAP(Cinprogress, CPropertyPage)
 	ON_COMMAND(ID_DEFAULT_HELP,OnHelpInfo2)
   // Fin du miroir
   ON_MESSAGE( wm_MirrorFinished, OnEndMirror)
+  ON_MESSAGE( wm_Relogin, OnRelogin)
   END_MESSAGE_MAP()
 //ON_REGISTERED_MESSAGE( wm_IcnRest, IconRestore )
 /////////////////////////////////////////////////////////////////////////////
@@ -1122,6 +1128,127 @@ LRESULT Cinprogress::DragDropText(WPARAM wParam,LPARAM lParam) {
   return 0;
 }
 
+/* How long the crawl waits for the engine to apply a re-login's reload. */
+#define RELOGIN_RELOAD_WAIT_MS 30000
+
+/* Writes one line into the mirror's log. */
+static void reloginLog(int type, const char *fmt, const char *a, const char *b) {
+  WhttOptGuard guard;
+  httrackp *const opt = guard.live();
+
+  if (opt != NULL)
+    hts_log_print(opt, type, fmt, a, b);
+}
+
+/* Opens the browser for each re-login the challenge hook asked for, rewrites the bundle,
+   and has the engine reload it. The crawl stays paused until OnTimer() sees the reload. */
+LRESULT Cinprogress::OnRelogin(WPARAM wParam,LPARAM lParam) {
+  static ReloginPrompt p;   /* UI thread only, and too large for the stack */
+
+  /* The browser pumps messages, so a second post arrives while it is open. */
+  if (m_reloginBusy)
+    return 0;
+  m_reloginBusy = TRUE;
+  while (WhttReloginTake(&p)) {
+    BrowserLoginHarvest got;
+    char address[RELOGIN_URL_MAX];
+    const BrowserLoginState ready = browserLoginLoad();
+
+    if (ready != BrowserLoginReady) {
+      reloginLog(LOG_WARNING, "Login for %s not renewed: %s", p.bundle,
+                 browserLoginWhy(ready));
+      WhttReloginDone(p.bundle, FALSE);
+      continue;
+    }
+    /* One profile per run, as for the first login, so the user may still be signed in. */
+    const WhttBrowserLoginResult result =
+      browserLoginRun(AfxGetMainWnd()->m_hWnd, p.open,
+                      browserLoginProfileDir(browserLoginUserDir(), GetCurrentProcessId()),
+                      got);
+    if (result != WhttBrowserLoginDone) {
+      reloginLog(LOG_WARNING, "Login for %s not renewed: %s", p.bundle,
+                 browserLoginRunWhy(result));
+      WhttReloginDone(p.bundle, FALSE);
+      continue;
+    }
+    /* The landed page may sit on another site, and would name another bundle. */
+    if (!reloginBundleAddress(browserLoginUtf8(ShellOptions->url), p.bundle, address,
+                              sizeof(address))) {
+      reloginLog(LOG_WARNING, "Login for %s not renewed: %s", p.bundle,
+                 "no start address names this login");
+      WhttReloginDone(p.bundle, FALSE);
+      continue;
+    }
+    const BrowserLoginBundleInfo made =
+      browserLoginRewriteBundle(got, address, p.login[0] != '\0' ? p.login : NULL,
+                                dialog0->GetPath0());
+    if (!made.ok || made.name != p.bundle) {
+      reloginLog(LOG_WARNING, "Login for %s not renewed: %s", p.bundle,
+                 made.ok ? "the login names another bundle" : (LPCSTR) made.error);
+      WhttReloginDone(p.bundle, FALSE);
+      continue;
+    }
+    /* Spent before the reload, because the engine fetches the page again with no retry
+       spent, and a login that does not hold must not prompt for ever. */
+    WhttReloginDone(p.bundle, TRUE);
+    {
+      WhttOptGuard guard;
+      httrackp *const opt = guard.live();
+      unsigned int done = 0;
+
+      if (opt != NULL) {
+        /* Only the count matters here: the reload asked next is the one waited for. */
+        const hts_boolean lastLoaded = hts_reload_status(opt, &done, NULL, 0);
+
+        (void) lastLoaded;
+      }
+      if (opt != NULL && hts_reload_bundles(opt) == HTS_LIVE_OK) {
+        m_reloadWaiting = TRUE;
+        m_reloadTarget = done + 1;
+        m_reloadSince = GetTickCount();
+      }
+    }
+    if (!m_reloadWaiting)
+      WhttReloginReloaded();
+    reloginLog(LOG_NOTICE, "Login for %s renewed%s", p.bundle,
+               m_reloadWaiting ? ", reloading it" : ", but the crawl is not running");
+  }
+  m_reloginBusy = FALSE;
+  return 0;
+}
+
+/* Resumes the crawl once the engine applied the re-login's reload, or gave up on it. */
+void Cinprogress::PollReloginReload() {
+  char error[256];
+  unsigned int done = 0;
+  BOOL loaded = FALSE, finished = FALSE;
+
+  if (!m_reloadWaiting)
+    return;
+  {
+    WhttOptGuard guard;
+    httrackp *const opt = guard.live();
+
+    if (opt == NULL) {
+      finished = TRUE;
+    } else {
+      error[0] = '\0';
+      loaded = hts_reload_status(opt, &done, error, sizeof(error)) ? TRUE : FALSE;
+      finished = done >= m_reloadTarget;
+    }
+  }
+  if (finished) {
+    if (!loaded && error[0] != '\0')
+      reloginLog(LOG_WARNING, "Login reload failed: %s%s", error, "");
+  } else if (GetTickCount() - m_reloadSince >= RELOGIN_RELOAD_WAIT_MS) {
+    reloginLog(LOG_WARNING, "Login reload not applied after %s seconds%s", "30", "");
+  } else {
+    return;
+  }
+  m_reloadWaiting = FALSE;
+  WhttReloginReloaded();
+}
+
 // Refresh
 void Cinprogress::OnTimer(UINT_PTR nIDEvent) 
 {
@@ -1141,6 +1268,7 @@ void Cinprogress::OnTimer(UINT_PTR nIDEvent)
     SInfo.ask_refresh=1;
   }
   WHTT_UNLOCK();
+  PollReloginReload();
   CPropertyPage::OnTimer(nIDEvent);
 }
 

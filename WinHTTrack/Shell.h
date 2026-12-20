@@ -54,6 +54,7 @@ Please visit our Website: http://www.httrack.com
 #include "resource.h"       // main symbols
 #include "cpp_lang.h"
 #include "accept-rows.h"   /* the rows of the Accept headers box */
+#include "relogin.h"
 // Ras
 #if USE_RAS
 #include "RasLoad.h"
@@ -325,6 +326,19 @@ BOOL WhttUserPause();
 /* Pauses the running mirror when the user or an open re-login browser holds it, and
    resumes it otherwise. */
 void WhttApplyPause();
+
+/* Takes the oldest re-login the challenge hook asked for. UI thread. */
+BOOL WhttReloginTake(ReloginPrompt *out);
+
+/* Ends the re-login of BUNDLE so the crawl never asks again for it. RELOADING keeps the
+   crawl paused until WhttReloginReloaded(). Applies the pause. */
+void WhttReloginDone(const char *bundle, BOOL reloading);
+
+/* The engine applied the reload, or the wait for it gave up. Applies the pause. */
+void WhttReloginReloaded();
+
+/* The message the challenge hook posts to the progress window for a re-login. */
+#define wm_Relogin (WM_USER + 5)
 
 /* The decision both session-end handlers share: ask at most once per mirror, and never
    wait. bEnding is our answer at WM_QUERYENDSESSION, then WM_ENDSESSION's flag: a
