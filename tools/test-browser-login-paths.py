@@ -77,10 +77,10 @@ def engine_curl_test(htsbundle):
 def engine_paste_flags(library):
     """The engine's paste flag values, which the flag cases compare against."""
     found = re.findall(
-        r"^#define (HTS_PASTE_(?:DRY_RUN|KEEP_EMPTY)) (\w+)$", library, re.M
+        r"^#define (HTS_PASTE_(?:DRY_RUN|KEEP_EMPTY|MERGE)) (\w+)$", library, re.M
     )
-    if len(found) != 2:
-        sys.exit("no HTS_PASTE_DRY_RUN and HTS_PASTE_KEEP_EMPTY in httrack-library.h")
+    if len(found) != 3:
+        sys.exit("no HTS_PASTE_DRY_RUN, KEEP_EMPTY and MERGE in httrack-library.h")
     return ["-D%s=%s" % pair for pair in found]
 
 
@@ -435,8 +435,10 @@ def main():
     if (
         "const BOOL dryRun = mode == BrowserLoginCheckOnly;" not in login
         or not re.search(
-            r"hts_bundle_from_paste_hosts_checked\(paste, dir, agent, url, hosts,\s*"
-            r"browserLoginPasteFlags\(dryRun\),\s*&result\)",
+            r"args\.flags = browserLoginPasteFlags\(dryRun, "
+            r"mode == BrowserLoginMergeFile\);(?:.|\n)*?"
+            r"args\.name = name;(?:.|\n)*?"
+            r"hts_bundle_write\(&args, &result\)",
             login,
         )
         or "hts_bundle_from_paste(" in login
@@ -444,6 +446,14 @@ def main():
         sys.exit(
             "browserLoginMakeBundle() no longer takes its flags from the tested helper"
         )
+    # A re-login merges into the challenged bundle, under its own name.
+    progress = read(os.path.join(ROOT, "WinHTTrack", "inprogress.cpp"))
+    if not re.search(
+        r"browserLoginMakeBundle\(got, BrowserLoginMergeFile, dialog0->GetPath0\(\), "
+        r"p\.bundle_url,\s*login, p\.bundle\)",
+        progress,
+    ):
+        sys.exit("OnRelogin() no longer merges into the challenged bundle")
     if re.search(r"got\.cookies\.GetSize\(\) == 0", handler.group(1)):
         sys.exit("OnBrowserLogin() refuses a login with no cookie again")
     checked += 1

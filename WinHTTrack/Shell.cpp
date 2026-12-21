@@ -64,6 +64,7 @@ static char THIS_FILE[] = __FILE__;
 // PATCH-->
 #include "about.h"
 #include "cookie-file.h"
+#include "relogin.h"
 #include "infoend.h"
 
 // flag de termination
@@ -142,6 +143,11 @@ char WIZ_reponse[WIZ_QUESTION_SIZE];
 
 httrackp *global_opt = NULL;
 
+/* The re-login state. Taken after WHTT_LOCK and before WhttOptLock. */
+static CRITICAL_SECTION WhttReloginLock;
+static ReloginTracker WhttRelogin;
+static HWND WhttReloginWindow = NULL;
+
 /* The newest mirror WhttMirrorBegin() started. */
 static volatile LONG WhttMirrorGen = 0;
 static volatile LONG WhttMirrorFinishes = 0;
@@ -153,6 +159,9 @@ LONG WhttMirrorBegin() {
   WHTT_LOCK();
   gen = InterlockedIncrement(&WhttMirrorGen);
   termine=termine_requested=shell_terminated=soft_term_requested=0;
+  EnterCriticalSection(&WhttReloginLock);
+  WhttRelogin.Reset();
+  LeaveCriticalSection(&WhttReloginLock);
   /* A mirror given up on never writes one, so the end panel must not show the last. */
   HTTRACK_result = HTTRACK_NO_RESULT;
   WHTT_UNLOCK();
@@ -198,6 +207,7 @@ static LONG WhttOptFrees = 0;   /* under WhttOptLock */
 
 // see Shell.h
 void WhttOptInit() {
+  InitializeCriticalSection(&WhttReloginLock);
   InitializeCriticalSection(&WhttOptLock);
   InitializeCriticalSection(&WhttOptReleaseLock);
 }
@@ -446,8 +456,96 @@ BOOL LaunchMirror() {
   return TRUE;
 }
 
+// see Shell.h
+BOOL WhttUserPause() {
+  BOOL on;
+
+  EnterCriticalSection(&WhttReloginLock);
+  on = WhttRelogin.UserPause();
+  LeaveCriticalSection(&WhttReloginLock);
+  return on;
+}
+
+// see Shell.h
+void WhttResumeForAdd() {
+  EnterCriticalSection(&WhttReloginLock);
+  if (!WhttRelogin.ReloginHolds()) {
+    WhttOptGuard guard;
+    httrackp *const opt = guard.live();
+    if (opt != NULL)
+      hts_setpause(opt, 0);
+  }
+  LeaveCriticalSection(&WhttReloginLock);
+}
+
+// see Shell.h
+void WhttApplyPause() {
+  /* Written under the lock, so a challenge hook cannot pause between the read and it. */
+  EnterCriticalSection(&WhttReloginLock);
+  {
+    WhttOptGuard guard;
+    httrackp *const opt = guard.live();
+    if (opt != NULL)
+      hts_setpause(opt, WhttRelogin.ShouldPause() ? 1 : 0);
+  }
+  LeaveCriticalSection(&WhttReloginLock);
+}
+
+// see Shell.h
+void WhttReloginSetWindow(HWND w) {
+  EnterCriticalSection(&WhttReloginLock);
+  WhttReloginWindow = w;
+  LeaveCriticalSection(&WhttReloginLock);
+}
+
+// see Shell.h
+BOOL WhttReloginTake(ReloginPrompt *out) {
+  bool taken;
+
+  EnterCriticalSection(&WhttReloginLock);
+  taken = WhttRelogin.TakePrompt(out);
+  LeaveCriticalSection(&WhttReloginLock);
+  return taken ? TRUE : FALSE;
+}
+
+// see Shell.h
+void WhttReloginGiveUp(const char *bundle) {
+  EnterCriticalSection(&WhttReloginLock);
+  WhttRelogin.Spend(bundle);
+  LeaveCriticalSection(&WhttReloginLock);
+  WhttApplyPause();
+}
+
+// see Shell.h
+void WhttReloginReloading(const char *bundle) {
+  EnterCriticalSection(&WhttReloginLock);
+  WhttRelogin.Spend(bundle);
+  WhttRelogin.SetReloadHold(true);
+  LeaveCriticalSection(&WhttReloginLock);
+}
+
+// see Shell.h
+void WhttReloginReloaded() {
+  EnterCriticalSection(&WhttReloginLock);
+  WhttRelogin.SetReloadHold(false);
+  LeaveCriticalSection(&WhttReloginLock);
+  WhttApplyPause();
+}
+
+// see Shell.h
+void WhttSetUserPause(BOOL on) {
+  EnterCriticalSection(&WhttReloginLock);
+  WhttRelogin.SetUserPause(on != FALSE);
+  LeaveCriticalSection(&WhttReloginLock);
+  WhttApplyPause();
+}
+
 /* The Cancel button's stop, minus its confirmation. */
 WhttMirrorStop RequestMirrorStop() {
+  /* A stop never waits on a pause. */
+  EnterCriticalSection(&WhttReloginLock);
+  WhttRelogin.Stop();
+  LeaveCriticalSection(&WhttReloginLock);
   WhttOptGuard guard;
   httrackp *const opt = guard.live();
   if (opt == NULL)
@@ -1101,6 +1199,44 @@ static LONG WhttCallbackMirror(t_hts_callbackarg *carg) {
    WHTT_LOCK across the check and the write, so WhttMirrorBegin() cannot slip between. */
 static BOOL WhttCallbackIsStale(t_hts_callbackarg *carg) {
   return carg != NULL && !WhttMirrorIsCurrent(WhttCallbackMirror(carg));
+}
+
+/* Pauses the crawl for a re-login when a bundle's site sends it to a login page or a
+   bot check. It runs on the crawl thread, so it only posts the ask. */
+static hts_challenge_action __cdecl httrackengine_challenge(t_hts_callbackarg *carg,
+                                                           httrackp *opt,
+                                                           const hts_challenge *c) {
+  ReloginDecision d = {false, false};
+  BOOL posted = FALSE;
+
+  if (!reloginWanted(c->bundle, c->bundle_url,
+                     c->hits_login || c->looks_like_login || c->reason == HTS_CHALLENGE_BOT,
+                     c->target))
+    return HTS_CHALLENGE_CONTINUE;
+  /* Checked under the lock, so a new mirror's Reset() cannot slip in between. */
+  EnterCriticalSection(&WhttReloginLock);
+  if (!WhttCallbackIsStale(carg)) {
+    d = WhttRelogin.OnChallenge(c->bundle, c->target, c->login, c->bundle_url);
+    /* No window can answer, so give up this bundle. */
+    if (d.prompt) {
+      posted = WhttReloginWindow != NULL &&
+               ::PostMessage(WhttReloginWindow, wm_Relogin, 0, 0);
+      if (!posted) {
+        WhttRelogin.Spend(c->bundle);
+        d.pause = false;
+      }
+    }
+    /* The engine lets a resume made since its own mark win, so own the pause here. */
+    if (d.pause)
+      hts_setpause(opt, 1);
+  }
+  LeaveCriticalSection(&WhttReloginLock);
+  if (d.prompt)
+    hts_log_print(opt, d.pause ? LOG_NOTICE : LOG_WARNING,
+                  d.pause ? "Login for %s expired, asking to log in again"
+                          : "Login for %s expired, and no window can ask for it",
+                  c->bundle);
+  return d.pause ? HTS_CHALLENGE_PAUSE : HTS_CHALLENGE_CONTINUE;
 }
 EXECUTION_STATE (WINAPI * SetThreadExecutionState_)(IN EXECUTION_STATE) = NULL;
 void __cdecl httrackengine_init(t_hts_callbackarg *carg) {    // appelé lors de l'init de HTTRACK, avant le début d'un miroir
@@ -2113,6 +2249,10 @@ void WhttChainCallbacks(httrackp *opt, LONG gen) {
   CHAIN_FUNCTION(opt, check_link, httrackengine_check, NULL);
   CHAIN_FUNCTION(opt, check_mime, httrackengine_check_mime, NULL);
   CHAIN_FUNCTION(opt, pause, httrackengine_pause, NULL);
+  /* An older engine lacks the hook's bundle fields, the live reload or the merge. */
+  if (hts_has_feature("challenge-hook") && hts_has_feature("live-login") &&
+      hts_has_feature("bundle-login") && hts_has_feature("challenge-target"))
+    CHAIN_FUNCTION(opt, challenge, httrackengine_challenge, mirror);
   CHAIN_FUNCTION(opt, filesave, httrackengine_filesave, NULL);
   CHAIN_FUNCTION(opt, filesave2, httrackengine_filesave2, NULL);
   CHAIN_FUNCTION(opt, linkfailed, httrackengine_linkfailed, mirror);
