@@ -331,10 +331,6 @@ BOOL WhttReloginHolds();
    otherwise. */
 void WhttApplyPause();
 
-/* Resumes a mirror the engine left paused with no holder. The engine pauses after the
-   challenge hook returns, so a resume asked meanwhile is lost. UI thread, on a timer. */
-void WhttResumeOrphanPause();
-
 /* Says which window the challenge hook posts wm_Relogin to, or NULL for none. */
 void WhttReloginSetWindow(HWND w);
 

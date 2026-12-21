@@ -1176,8 +1176,8 @@ BOOL CWinHTTrackApp::InitInstance()
         fflush(stderr);
         ExitProcess(3);
       }
-      if (nchecks != 44) {
-        fprintf(stderr, "FATAL: relogin ran %d checks, expected 44\n", nchecks);
+      if (nchecks != 36) {
+        fprintf(stderr, "FATAL: relogin ran %d checks, expected 36\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }

@@ -77,10 +77,10 @@ def engine_curl_test(htsbundle):
 def engine_paste_flags(library):
     """The engine's paste flag values, which the flag cases compare against."""
     found = re.findall(
-        r"^#define (HTS_PASTE_(?:DRY_RUN|KEEP_EMPTY)) (\w+)$", library, re.M
+        r"^#define (HTS_PASTE_(?:DRY_RUN|KEEP_EMPTY|MERGE)) (\w+)$", library, re.M
     )
-    if len(found) != 2:
-        sys.exit("no HTS_PASTE_DRY_RUN and HTS_PASTE_KEEP_EMPTY in httrack-library.h")
+    if len(found) != 3:
+        sys.exit("no HTS_PASTE_DRY_RUN, KEEP_EMPTY and MERGE in httrack-library.h")
     return ["-D%s=%s" % pair for pair in found]
 
 
@@ -435,7 +435,8 @@ def main():
     if (
         "const BOOL dryRun = mode == BrowserLoginCheckOnly;" not in login
         or not re.search(
-            r"args\.flags = browserLoginPasteFlags\(dryRun\);(?:.|\n)*?"
+            r"args\.flags = browserLoginPasteFlags\(dryRun, "
+            r"mode == BrowserLoginMergeFile\);(?:.|\n)*?"
             r"hts_bundle_write\(&args, &result\)",
             login,
         )

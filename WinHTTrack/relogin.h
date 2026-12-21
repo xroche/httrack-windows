@@ -52,6 +52,7 @@ struct ReloginPrompt {
   char bundle[RELOGIN_NAME_MAX];
   char open[RELOGIN_URL_MAX];   /* the page the browser opens */
   char login[RELOGIN_URL_MAX];  /* the bundle's login line, "" when it has none */
+  char address[RELOGIN_URL_MAX];  /* the start address naming the bundle, no suffix */
 };
 
 /* What one challenge asks of the crawl and of the user interface. */
@@ -69,11 +70,11 @@ class ReloginTracker {
   void Reset();
 
   /* A login wall or a bot check came for BUNDLE, the covering bundle's name. The first
-     one prompts, keeping OPEN, the page to open, and LOGIN, the bundle's login line or
-     NULL, for TakePrompt(). Later ones pause while that browser is open, and continue
-     once the bundle is spent by Spend(). */
+     one prompts, keeping OPEN, the page to open, LOGIN, the bundle's login line or NULL,
+     and ADDRESS, the start address naming the bundle, for TakePrompt(). Later ones pause
+     while that browser is open, and continue once the bundle is spent by Spend(). */
   ReloginDecision OnChallenge(const char *bundle, const char *open = "",
-                              const char *login = NULL);
+                              const char *login = NULL, const char *address = "");
 
   /* Copies the oldest prompt not yet taken into OUT and marks it taken. FALSE when none
      is waiting. */
@@ -109,6 +110,7 @@ class ReloginTracker {
     bool taken;
     char open[RELOGIN_URL_MAX];
     char login[RELOGIN_URL_MAX];
+    char address[RELOGIN_URL_MAX];
   };
   Entry *Find(const char *bundle);
 
@@ -118,18 +120,9 @@ class ReloginTracker {
   bool reloadHold;
 };
 
-/* Writes into OUT the page a re-login browser opens: for a redirect, LOCATION resolved
-   against URL, and for a bot challenge (BOT), URL itself. FALSE when it does not fit or
-   is not an http or https address. */
-bool reloginOpenUrl(const char *url, const char *location, bool bot, char *out,
-                    size_t out_size);
-
-/* Finds in BOX, the start addresses one per word, the one whose "#httrack-bundle="
-   suffix names BUNDLE, and writes it into OUT without its fragment. A re-login writes
-   the bundle for that address, because the page the browser lands on may name another
-   bundle. FALSE when no address names BUNDLE or it does not fit. */
-bool reloginBundleAddress(const char *box, const char *bundle, char *out,
-                          size_t out_size);
+/* Is URL an http or https address? A re-login browser opens nothing else, because the
+   page comes from a server's redirect. */
+bool reloginWebUrl(const char *url);
 
 /* Shared with --selftest. Returns the number of checks run, or zero with ERR, of
    ERR_SIZE bytes, set. */

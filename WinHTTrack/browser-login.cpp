@@ -327,7 +327,7 @@ static CString ansiOf(const char *text) {
 BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest,
                                               BrowserLoginBundleMode mode,
                                               const CString &folder, const char *url,
-                                              const char *login) {
+                                              const char *login, const char *name) {
   const BOOL dryRun = mode == BrowserLoginCheckOnly;
   BrowserLoginBundleInfo info;
   /* The cookies are UTF-8 as the DLL gave them, and the rest is in the ANSI codepage. */
@@ -346,8 +346,9 @@ BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest
   args.agent = agent;
   args.url = url != NULL ? url : (LPCSTR) landed;
   args.hosts = hosts;
-  args.flags = browserLoginPasteFlags(dryRun);
+  args.flags = browserLoginPasteFlags(dryRun, mode == BrowserLoginMergeFile);
   args.login = login;
+  args.name = name;
   memset(&result, 0, sizeof(result));
   result.size = sizeof(result);
   /* The engine writes into the folder but does not create it. */
@@ -357,6 +358,7 @@ BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest
   info.name = result.name;
   info.url = ansiOf(result.url);
   info.error = ansiOf(result.error);
+  info.note = ansiOf(result.note);
   info.cookies = result.cookies;
   info.dropped += result.dropped;
   return info;

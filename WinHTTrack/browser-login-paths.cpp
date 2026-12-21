@@ -57,7 +57,7 @@ BOOL browserLoginWriteHeld(const CSimpleArray<CString> &names, const CString &bo
                            BrowserLoginNamesFree release, BrowserLoginWriter write,
                            void *ctx, CString *refused);
 CString browserLoginPasteText(const CSimpleArray<CookieRecord> &cookies, int *dropped);
-unsigned int browserLoginPasteFlags(BOOL dryRun);
+unsigned int browserLoginPasteFlags(BOOL dryRun, BOOL merge);
 CString browserLoginProfileDir(const CString &localAppData, unsigned long run);
 CString browserLoginProfileRoot(const CString &localAppData);
 BOOL browserLoginStaleProfile(const CString &name, unsigned long *run);
@@ -314,9 +314,10 @@ BOOL browserLoginWriteHeld(const CSimpleArray<CString> &names, const CString &bo
 #define BROWSER_PASTE_HEAD "# Netscape HTTP Cookie File\n"
 
 // see browser-login.h
-unsigned int browserLoginPasteFlags(BOOL dryRun) {
+unsigned int browserLoginPasteFlags(BOOL dryRun, BOOL merge) {
   /* A login with no cookie still carries the address and the identity. */
-  return HTS_PASTE_KEEP_EMPTY | (dryRun ? HTS_PASTE_DRY_RUN : 0u);
+  return HTS_PASTE_KEEP_EMPTY | (dryRun ? HTS_PASTE_DRY_RUN : 0u) |
+         (merge ? HTS_PASTE_MERGE : 0u);
 }
 
 // see browser-login.h
@@ -951,9 +952,11 @@ int browserLoginCheckCases(CString *err) {
     }
     nchecks++;
   }
-  /* A check-only login must write nothing, and every login keeps one with no cookie. */
-  if (browserLoginPasteFlags(TRUE) != (HTS_PASTE_KEEP_EMPTY | HTS_PASTE_DRY_RUN)
-      || browserLoginPasteFlags(FALSE) != HTS_PASTE_KEEP_EMPTY) {
+  /* A check-only login must write nothing, only a re-login merges, and every login
+     keeps one with no cookie. */
+  if (browserLoginPasteFlags(TRUE, FALSE) != (HTS_PASTE_KEEP_EMPTY | HTS_PASTE_DRY_RUN)
+      || browserLoginPasteFlags(FALSE, FALSE) != HTS_PASTE_KEEP_EMPTY
+      || browserLoginPasteFlags(FALSE, TRUE) != (HTS_PASTE_KEEP_EMPTY | HTS_PASTE_MERGE)) {
     *err = "a login asks the engine for the wrong paste flags";
     return 0;
   }

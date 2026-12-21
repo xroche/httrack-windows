@@ -490,21 +490,6 @@ void WhttApplyPause() {
 }
 
 // see Shell.h
-void WhttResumeOrphanPause() {
-  bool pause;
-
-  EnterCriticalSection(&WhttReloginLock);
-  pause = WhttRelogin.ShouldPause();
-  LeaveCriticalSection(&WhttReloginLock);
-  if (pause)
-    return;
-  WhttOptGuard guard;
-  httrackp *const opt = guard.live();
-  if (opt != NULL && hts_setpause(opt, -1))
-    hts_setpause(opt, 0);
-}
-
-// see Shell.h
 void WhttReloginSetWindow(HWND w) {
   EnterCriticalSection(&WhttReloginLock);
   WhttReloginWindow = w;
@@ -1219,18 +1204,17 @@ static BOOL WhttCallbackIsStale(t_hts_callbackarg *carg) {
 static hts_challenge_action __cdecl httrackengine_challenge(t_hts_callbackarg *carg,
                                                            httrackp *opt,
                                                            const hts_challenge *c) {
-  const bool bot = c->reason == HTS_CHALLENGE_BOT;
-  char page[RELOGIN_URL_MAX];
   ReloginDecision d = {false, false};
   BOOL posted = FALSE;
 
-  if (c->bundle == NULL || !(c->hits_login || c->looks_like_login || bot) ||
-      !reloginOpenUrl(c->url, c->location, bot, page, sizeof(page)))
+  if (c->bundle == NULL || c->bundle_url == NULL ||
+      !(c->hits_login || c->looks_like_login || c->reason == HTS_CHALLENGE_BOT) ||
+      !reloginWebUrl(c->target))
     return HTS_CHALLENGE_CONTINUE;
   /* Checked under the lock, so a new mirror's Reset() cannot slip in between. */
   EnterCriticalSection(&WhttReloginLock);
   if (!WhttCallbackIsStale(carg)) {
-    d = WhttRelogin.OnChallenge(c->bundle, page, c->login);
+    d = WhttRelogin.OnChallenge(c->bundle, c->target, c->login, c->bundle_url);
     /* No window can answer, so give up this bundle. */
     if (d.prompt) {
       posted = WhttReloginWindow != NULL &&
@@ -2260,9 +2244,9 @@ void WhttChainCallbacks(httrackp *opt, LONG gen) {
   CHAIN_FUNCTION(opt, check_link, httrackengine_check, NULL);
   CHAIN_FUNCTION(opt, check_mime, httrackengine_check_mime, NULL);
   CHAIN_FUNCTION(opt, pause, httrackengine_pause, NULL);
-  /* An older engine has neither the hook's bundle fields nor the live reload. */
+  /* An older engine lacks the hook's bundle fields, the live reload or the merge. */
   if (hts_has_feature("challenge-hook") && hts_has_feature("live-login") &&
-      hts_has_feature("bundle-login"))
+      hts_has_feature("bundle-login") && hts_has_feature("challenge-target"))
     CHAIN_FUNCTION(opt, challenge, httrackengine_challenge, mirror);
   CHAIN_FUNCTION(opt, filesave, httrackengine_filesave, NULL);
   CHAIN_FUNCTION(opt, filesave2, httrackengine_filesave2, NULL);

@@ -159,8 +159,9 @@ CString browserLoginHostList(const CSimpleArray<CString> &pages);
    engine's paste cap. DROPPED gets the number left out. */
 CString browserLoginPasteText(const CSimpleArray<CookieRecord> &cookies, int *dropped);
 
-/* Returns the engine's paste flags for a login, which writes nothing when DRYRUN is set. */
-unsigned int browserLoginPasteFlags(BOOL dryRun);
+/* Returns the engine's paste flags for a login, which writes nothing when DRYRUN is set,
+   and updates the old bundle in place when MERGE is set. */
+unsigned int browserLoginPasteFlags(BOOL dryRun, BOOL merge);
 
 /* Returns the user's own data folder, where a browser profile goes, or empty when the
    shell will not say. */
@@ -172,23 +173,27 @@ struct BrowserLoginBundleInfo {
   CString name;    /* UTF-8, as the engine compares it */
   CString url;     /* the address naming the bundle */
   CString error;
+  CString note;    /* why a merge wrote a plain bundle instead, or empty */
   int cookies;     /* the number the engine kept */
   int dropped;     /* the number left out, by us or by the engine */
 };
 
 enum BrowserLoginBundleMode {
   BrowserLoginCheckOnly,  /* nothing is written, and FOLDER is not read */
-  BrowserLoginWriteFile
+  BrowserLoginWriteFile,
+  BrowserLoginMergeFile   /* a re-login: updates the old bundle in place */
 };
 
 /* Has the engine make the login bundle of HARVEST, and write it into FOLDER in
    BrowserLoginWriteFile mode. URL, in UTF-8, names the bundle, and NULL means the
-   address the browser landed on. LOGIN is the bundle's login line in UTF-8, or NULL. */
+   address the browser landed on. LOGIN is the bundle's login line in UTF-8, or NULL.
+   NAME is the bundle name to write, or NULL to derive it from URL. */
 BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest,
                                               BrowserLoginBundleMode mode,
                                               const CString &folder,
                                               const char *url = NULL,
-                                              const char *login = NULL);
+                                              const char *login = NULL,
+                                              const char *name = NULL);
 
 /* TRANSLATED, or ENGLISH when the catalog does not carry the key. LANGSEL() answers an
    empty string for a key it does not know, and an empty message box tells nobody

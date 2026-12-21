@@ -1153,7 +1153,6 @@ LRESULT Cinprogress::OnRelogin(WPARAM wParam,LPARAM lParam) {
   m_reloginBusy = TRUE;
   while (WhttReloginTake(&p)) {
     BrowserLoginHarvest got;
-    char address[RELOGIN_URL_MAX];
     const char *const login = p.login[0] != '\0' ? p.login : NULL;
     const BrowserLoginState ready = browserLoginLoad();
 
@@ -1174,32 +1173,20 @@ LRESULT Cinprogress::OnRelogin(WPARAM wParam,LPARAM lParam) {
       WhttReloginGiveUp(p.bundle);
       continue;
     }
-    /* The landed page may sit on another site, and would name another bundle. */
-    if (!reloginBundleAddress(browserLoginUtf8(ShellOptions->url), p.bundle, address,
-                              sizeof(address))) {
-      reloginLog(LOG_WARNING, "Login for %s not renewed: no start address names it",
-                 p.bundle);
-      WhttReloginGiveUp(p.bundle);
-      continue;
-    }
-    /* The engine writes the file it names before it says the name, so ask first. */
-    const BrowserLoginBundleInfo named =
-      browserLoginMakeBundle(got, BrowserLoginCheckOnly, CString(), address, login);
-    if (named.ok && named.name != p.bundle) {
-      reloginLog(LOG_WARNING, "Login for %s not renewed: the address names %s", p.bundle,
-                 (LPCSTR) named.name);
-      WhttReloginGiveUp(p.bundle);
-      continue;
-    }
-    const BrowserLoginBundleInfo made = named.ok
-      ? browserLoginMakeBundle(got, BrowserLoginWriteFile, dialog0->GetPath0(), address, login)
-      : named;
+    /* Written under the challenged bundle's own name and start address, because the
+       landed page may sit on another site. */
+    const BrowserLoginBundleInfo made =
+      browserLoginMakeBundle(got, BrowserLoginMergeFile, dialog0->GetPath0(), p.address,
+                             login, p.bundle);
     if (!made.ok) {
       reloginLog(LOG_WARNING, "Login for %s not renewed: %s", p.bundle,
                  (LPCSTR) made.error);
       WhttReloginGiveUp(p.bundle);
       continue;
     }
+    if (!made.note.IsEmpty())
+      reloginLog(LOG_WARNING, "Login for %s replaced rather than merged: %s", p.bundle,
+                 (LPCSTR) made.note);
     /* Spend it first, or a login that does not hold would prompt for ever. The hold it
        sets ends in PollReloginReload(), or below when no reload was queued. */
     WhttReloginReloading(p.bundle);
@@ -1238,7 +1225,6 @@ void Cinprogress::PollReloginReload() {
   unsigned int done = 0;
   BOOL loaded = TRUE, finished = TRUE;
 
-  WhttResumeOrphanPause();
   if (!m_reloadWaiting)
     return;
   error[0] = '\0';
