@@ -1076,20 +1076,17 @@ LRESULT Cinprogress::DragDropText(WPARAM wParam,LPARAM lParam) {
       CString aff=LANG(LANG_DIAL12);
       if (AfxMessageBox(aff+st,MB_SYSTEMMODAL|MB_YESNO|MB_ICONQUESTION)==IDYES) {
         BOOL added=FALSE;
-        const BOOL holdForLogin=WhttReloginHolds();
         char** tab=CEasyDropTarget::StringToArray(st);
         {
           WhttOptGuard guard;
           httrackp *const opt = guard.live();
-          if (tab != NULL && opt != NULL && hts_addurl(opt, tab)) {
+          if (tab != NULL && opt != NULL && hts_addurl(opt, tab))
             added=TRUE;
-            /* Lets the add run, unless a login browser needs the crawl held. */
-            if (!holdForLogin)
-              hts_setpause(opt, 0);
-          }
         }
         if (added) {
           int i=0;
+
+          WhttResumeForAdd();
           /* It polls without the guard, or the Sleep below stalls the mirror's end. */
           for(;;) {
             int pending;
@@ -1153,6 +1150,7 @@ LRESULT Cinprogress::OnRelogin(WPARAM wParam,LPARAM lParam) {
   m_reloginBusy = TRUE;
   while (WhttReloginTake(&p)) {
     BrowserLoginHarvest got;
+    char target[RELOGIN_URL_MAX * 2];
     const char *const login = p.login[0] != '\0' ? p.login : NULL;
     const BrowserLoginState ready = browserLoginLoad();
 
@@ -1162,9 +1160,11 @@ LRESULT Cinprogress::OnRelogin(WPARAM wParam,LPARAM lParam) {
       WhttReloginGiveUp(p.bundle);
       continue;
     }
-    /* Reuse the first login's profile, so the user may still be signed in. */
+    /* The engine's target is UTF-8, and the browser takes the ANSI codepage. Reuse the
+       first login's profile, so the user may still be signed in. */
+    CopyTextUTF8ToCP(target, sizeof(target), p.target);
     const WhttBrowserLoginResult result =
-      browserLoginRun(AfxGetMainWnd()->m_hWnd, p.open,
+      browserLoginRun(AfxGetMainWnd()->m_hWnd, target,
                       browserLoginProfileDir(browserLoginUserDir(), GetCurrentProcessId()),
                       got);
     if (result != WhttBrowserLoginDone) {
@@ -1176,7 +1176,7 @@ LRESULT Cinprogress::OnRelogin(WPARAM wParam,LPARAM lParam) {
     /* Written under the challenged bundle's own name and start address, because the
        landed page may sit on another site. */
     const BrowserLoginBundleInfo made =
-      browserLoginMakeBundle(got, BrowserLoginMergeFile, dialog0->GetPath0(), p.address,
+      browserLoginMakeBundle(got, BrowserLoginMergeFile, dialog0->GetPath0(), p.bundle_url,
                              login, p.bundle);
     if (!made.ok) {
       reloginLog(LOG_WARNING, "Login for %s not renewed: %s", p.bundle,
@@ -1187,6 +1187,9 @@ LRESULT Cinprogress::OnRelogin(WPARAM wParam,LPARAM lParam) {
     if (!made.note.IsEmpty())
       reloginLog(LOG_WARNING, "Login for %s replaced rather than merged: %s", p.bundle,
                  (LPCSTR) made.note);
+    if (made.lost > 0)
+      reloginLog(LOG_WARNING, "Login for %s renewed, but %d of its scope domains did not fit",
+                 p.bundle, made.lost);
     /* Spend it first, or a login that does not hold would prompt for ever. The hold it
        sets ends in PollReloginReload(), or below when no reload was queued. */
     WhttReloginReloading(p.bundle);

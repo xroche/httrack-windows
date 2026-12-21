@@ -324,8 +324,8 @@ void WhttSetUserPause(BOOL on);
 /* Is the user's own Pause on? */
 BOOL WhttUserPause();
 
-/* Does a re-login hold the pause, with a browser open or a reload not yet applied? */
-BOOL WhttReloginHolds();
+/* Resumes the mirror so an added URL can run, unless a re-login holds the pause. */
+void WhttResumeForAdd();
 
 /* Pauses the running mirror when the user or a re-login holds it, and resumes it
    otherwise. */

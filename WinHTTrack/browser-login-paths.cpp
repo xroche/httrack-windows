@@ -952,8 +952,8 @@ int browserLoginCheckCases(CString *err) {
     }
     nchecks++;
   }
-  /* A check-only login must write nothing, only a re-login merges, and every login
-     keeps one with no cookie. */
+  /* Only a check writes nothing, only a re-login merges, and no login drops a bundle
+     for having no cookie. */
   if (browserLoginPasteFlags(TRUE, FALSE) != (HTS_PASTE_KEEP_EMPTY | HTS_PASTE_DRY_RUN)
       || browserLoginPasteFlags(FALSE, FALSE) != HTS_PASTE_KEEP_EMPTY
       || browserLoginPasteFlags(FALSE, TRUE) != (HTS_PASTE_KEEP_EMPTY | HTS_PASTE_MERGE)) {

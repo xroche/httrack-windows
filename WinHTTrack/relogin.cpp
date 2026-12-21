@@ -55,13 +55,17 @@ ReloginTracker::Entry *ReloginTracker::Find(const char *bundle) {
   return NULL;
 }
 
-ReloginDecision ReloginTracker::OnChallenge(const char *bundle, const char *open,
-                                            const char *login, const char *address) {
+ReloginDecision ReloginTracker::OnChallenge(const char *bundle, const char *target,
+                                            const char *login, const char *bundle_url) {
   ReloginDecision d = {false, false};
   Entry *e;
 
+  if (target == NULL)
+    target = "";
   if (login == NULL)
     login = "";
+  if (bundle_url == NULL)
+    bundle_url = "";
   if (bundle == NULL || strlen(bundle) >= RELOGIN_NAME_MAX)
     return d;
   e = Find(bundle);
@@ -69,14 +73,14 @@ ReloginDecision ReloginTracker::OnChallenge(const char *bundle, const char *open
     d.pause = e->state == Prompting;
     return d;
   }
-  if (count >= RELOGIN_MAX_BUNDLES || strlen(open) >= RELOGIN_URL_MAX ||
-      strlen(login) >= RELOGIN_URL_MAX || strlen(address) >= RELOGIN_URL_MAX)
+  if (count >= RELOGIN_MAX_BUNDLES || strlen(target) >= RELOGIN_URL_MAX ||
+      strlen(login) >= RELOGIN_URL_MAX || strlen(bundle_url) >= RELOGIN_URL_MAX)
     return d;
   e = &entries[count++];
   memcpy(e->name, bundle, strlen(bundle) + 1);
-  memcpy(e->open, open, strlen(open) + 1);
+  memcpy(e->target, target, strlen(target) + 1);
   memcpy(e->login, login, strlen(login) + 1);
-  memcpy(e->address, address, strlen(address) + 1);
+  memcpy(e->bundle_url, bundle_url, strlen(bundle_url) + 1);
   e->taken = false;
   e->state = Prompting;
   d.pause = true;
@@ -91,9 +95,9 @@ bool ReloginTracker::TakePrompt(ReloginPrompt *out) {
     if (e->state == Prompting && !e->taken) {
       e->taken = true;
       memcpy(out->bundle, e->name, sizeof(out->bundle));
-      memcpy(out->open, e->open, sizeof(out->open));
+      memcpy(out->target, e->target, sizeof(out->target));
       memcpy(out->login, e->login, sizeof(out->login));
-      memcpy(out->address, e->address, sizeof(out->address));
+      memcpy(out->bundle_url, e->bundle_url, sizeof(out->bundle_url));
       return true;
     }
   }
@@ -142,6 +146,12 @@ static bool startsWithNoCase(const char *s, const char *prefix) {
 bool reloginWebUrl(const char *url) {
   return url != NULL &&
          (startsWithNoCase(url, "http://") || startsWithNoCase(url, "https://"));
+}
+
+bool reloginWanted(const char *bundle, const char *bundle_url, bool wall,
+                   const char *target) {
+  return bundle != NULL && bundle_url != NULL && bundle_url[0] != '\0' && wall &&
+         reloginWebUrl(target);
 }
 
 /* Fails the selftest with WHAT unless COND holds. */
@@ -239,10 +249,10 @@ int reloginCheckCases(char *err, size_t err_size) {
     t.OnChallenge("a.example", "https://a.example/other", NULL, "https://a.example/");
     t.OnChallenge("b.example", "https://b.example/signin", NULL);
     RELOGIN_CHECK(t.TakePrompt(&p) && strcmp(p.bundle, "a.example") == 0 &&
-                  strcmp(p.open, "https://a.example/login") == 0 &&
+                  strcmp(p.target, "https://a.example/login") == 0 &&
                   strcmp(p.login, "https://a.example/signin") == 0 &&
-                  strcmp(p.address, "https://www.a.example/start") == 0,
-                  "the first prompt keeps the first wall's page, login line and address");
+                  strcmp(p.bundle_url, "https://www.a.example/start") == 0,
+                  "the first prompt keeps the first wall's target, login line and bundle URL");
     RELOGIN_CHECK(t.TakePrompt(&p) && strcmp(p.bundle, "b.example") == 0 &&
                   p.login[0] == '\0', "a bundle with no login line takes an empty one");
     RELOGIN_CHECK(!t.TakePrompt(&p), "a prompt is taken once");
@@ -257,7 +267,7 @@ int reloginCheckCases(char *err, size_t err_size) {
     d = t.OnChallenge("e.example", "https://e.example/", longUrl);
     RELOGIN_CHECK(!d.pause && !t.TakePrompt(&p), "a login line that does not fit continues");
     d = t.OnChallenge("f.example", "https://f.example/", NULL, longUrl);
-    RELOGIN_CHECK(!d.pause && !t.TakePrompt(&p), "an address that does not fit continues");
+    RELOGIN_CHECK(!d.pause && !t.TakePrompt(&p), "a bundle URL that does not fit continues");
   }
 
   {
@@ -271,12 +281,28 @@ int reloginCheckCases(char *err, size_t err_size) {
       {"file:///C:/Windows/win.ini", false},
       {"javascript:alert(1)", false},
       {"https:/a.example/", false},
+      {"http:/a.example/", false},
       {"", false},
     };
 
     for (size_t i = 0; i < sizeof(web) / sizeof(web[0]); i++)
       RELOGIN_CHECK(reloginWebUrl(web[i].url) == web[i].web, web[i].url);
     RELOGIN_CHECK(!reloginWebUrl(NULL), "no page is not a web page");
+  }
+
+  {
+    static const char page[] = "https://a.example/login";
+    static const char start[] = "https://www.a.example/";
+
+    RELOGIN_CHECK(reloginWanted("a.example", start, true, page), "a login wall pauses");
+    RELOGIN_CHECK(!reloginWanted(NULL, start, true, page), "no bundle never pauses");
+    RELOGIN_CHECK(!reloginWanted("a.example", NULL, true, page) &&
+                  !reloginWanted("a.example", "", true, page),
+                  "a bundle with no start URL never pauses");
+    RELOGIN_CHECK(!reloginWanted("a.example", start, false, page),
+                  "a redirect elsewhere never pauses");
+    RELOGIN_CHECK(!reloginWanted("a.example", start, true, "ftp://a.example/"),
+                  "a target that is not a web page never pauses");
   }
   return n;
 }

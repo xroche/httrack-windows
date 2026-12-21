@@ -50,9 +50,9 @@ Please visit our Website: http://www.httrack.com
 /* A browser the user interface must open for one bundle. */
 struct ReloginPrompt {
   char bundle[RELOGIN_NAME_MAX];
-  char open[RELOGIN_URL_MAX];   /* the page the browser opens */
-  char login[RELOGIN_URL_MAX];  /* the bundle's login line, "" when it has none */
-  char address[RELOGIN_URL_MAX];  /* the start address naming the bundle, no suffix */
+  char target[RELOGIN_URL_MAX];      /* the page the browser opens, in UTF-8 */
+  char login[RELOGIN_URL_MAX];       /* the bundle's login line, "" when it has none */
+  char bundle_url[RELOGIN_URL_MAX];  /* the start URL that names the bundle */
 };
 
 /* What one challenge asks of the crawl and of the user interface. */
@@ -69,12 +69,11 @@ class ReloginTracker {
 
   void Reset();
 
-  /* A login wall or a bot check came for BUNDLE, the covering bundle's name. The first
-     one prompts, keeping OPEN, the page to open, LOGIN, the bundle's login line or NULL,
-     and ADDRESS, the start address naming the bundle, for TakePrompt(). Later ones pause
-     while that browser is open, and continue once the bundle is spent by Spend(). */
-  ReloginDecision OnChallenge(const char *bundle, const char *open = "",
-                              const char *login = NULL, const char *address = "");
+  /* A login wall or a bot check came for BUNDLE. The first one prompts, keeping the
+     hts_challenge fields for TakePrompt(), where NULL reads as "". Later ones pause while
+     that browser is open, and continue once Spend() spends the bundle. */
+  ReloginDecision OnChallenge(const char *bundle, const char *target = NULL,
+                              const char *login = NULL, const char *bundle_url = NULL);
 
   /* Copies the oldest prompt not yet taken into OUT and marks it taken. FALSE when none
      is waiting. */
@@ -108,9 +107,9 @@ class ReloginTracker {
     char name[RELOGIN_NAME_MAX];
     State state;
     bool taken;
-    char open[RELOGIN_URL_MAX];
+    char target[RELOGIN_URL_MAX];
     char login[RELOGIN_URL_MAX];
-    char address[RELOGIN_URL_MAX];
+    char bundle_url[RELOGIN_URL_MAX];
   };
   Entry *Find(const char *bundle);
 
@@ -123,6 +122,12 @@ class ReloginTracker {
 /* Is URL an http or https address? A re-login browser opens nothing else, because the
    page comes from a server's redirect. */
 bool reloginWebUrl(const char *url);
+
+/* Should a challenge pause the crawl for a re-login? BUNDLE and BUNDLE_URL come from the
+   hook, WALL says the answer was a login page or a bot check, and TARGET must be a web
+   page. A bundle with no start URL cannot be written back, so it never pauses. */
+bool reloginWanted(const char *bundle, const char *bundle_url, bool wall,
+                   const char *target);
 
 /* Shared with --selftest. Returns the number of checks run, or zero with ERR, of
    ERR_SIZE bytes, set. */

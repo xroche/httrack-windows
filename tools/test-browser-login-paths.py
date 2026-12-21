@@ -437,6 +437,7 @@ def main():
         or not re.search(
             r"args\.flags = browserLoginPasteFlags\(dryRun, "
             r"mode == BrowserLoginMergeFile\);(?:.|\n)*?"
+            r"args\.name = name;(?:.|\n)*?"
             r"hts_bundle_write\(&args, &result\)",
             login,
         )
@@ -445,6 +446,14 @@ def main():
         sys.exit(
             "browserLoginMakeBundle() no longer takes its flags from the tested helper"
         )
+    # A re-login merges into the challenged bundle, under its own name.
+    progress = read(os.path.join(ROOT, "WinHTTrack", "inprogress.cpp"))
+    if not re.search(
+        r"browserLoginMakeBundle\(got, BrowserLoginMergeFile, dialog0->GetPath0\(\), "
+        r"p\.bundle_url,\s*login, p\.bundle\)",
+        progress,
+    ):
+        sys.exit("OnRelogin() no longer merges into the challenged bundle")
     if re.search(r"got\.cookies\.GetSize\(\) == 0", handler.group(1)):
         sys.exit("OnBrowserLogin() refuses a login with no cookie again")
     checked += 1

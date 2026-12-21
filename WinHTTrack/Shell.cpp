@@ -143,7 +143,7 @@ char WIZ_reponse[WIZ_QUESTION_SIZE];
 
 httrackp *global_opt = NULL;
 
-/* The re-login state. Leaf lock: take no other lock inside it. */
+/* The re-login state. Taken after WHTT_LOCK and before WhttOptLock. */
 static CRITICAL_SECTION WhttReloginLock;
 static ReloginTracker WhttRelogin;
 static HWND WhttReloginWindow = NULL;
@@ -467,26 +467,28 @@ BOOL WhttUserPause() {
 }
 
 // see Shell.h
-BOOL WhttReloginHolds() {
-  BOOL on;
-
+void WhttResumeForAdd() {
   EnterCriticalSection(&WhttReloginLock);
-  on = WhttRelogin.ReloginHolds();
+  if (!WhttRelogin.ReloginHolds()) {
+    WhttOptGuard guard;
+    httrackp *const opt = guard.live();
+    if (opt != NULL)
+      hts_setpause(opt, 0);
+  }
   LeaveCriticalSection(&WhttReloginLock);
-  return on;
 }
 
 // see Shell.h
 void WhttApplyPause() {
-  bool pause;
-
+  /* Written under the lock, so a challenge hook cannot pause between the read and it. */
   EnterCriticalSection(&WhttReloginLock);
-  pause = WhttRelogin.ShouldPause();
+  {
+    WhttOptGuard guard;
+    httrackp *const opt = guard.live();
+    if (opt != NULL)
+      hts_setpause(opt, WhttRelogin.ShouldPause() ? 1 : 0);
+  }
   LeaveCriticalSection(&WhttReloginLock);
-  WhttOptGuard guard;
-  httrackp *const opt = guard.live();
-  if (opt != NULL)
-    hts_setpause(opt, pause ? 1 : 0);
 }
 
 // see Shell.h
@@ -1207,9 +1209,9 @@ static hts_challenge_action __cdecl httrackengine_challenge(t_hts_callbackarg *c
   ReloginDecision d = {false, false};
   BOOL posted = FALSE;
 
-  if (c->bundle == NULL || c->bundle_url == NULL ||
-      !(c->hits_login || c->looks_like_login || c->reason == HTS_CHALLENGE_BOT) ||
-      !reloginWebUrl(c->target))
+  if (!reloginWanted(c->bundle, c->bundle_url,
+                     c->hits_login || c->looks_like_login || c->reason == HTS_CHALLENGE_BOT,
+                     c->target))
     return HTS_CHALLENGE_CONTINUE;
   /* Checked under the lock, so a new mirror's Reset() cannot slip in between. */
   EnterCriticalSection(&WhttReloginLock);
@@ -1224,6 +1226,9 @@ static hts_challenge_action __cdecl httrackengine_challenge(t_hts_callbackarg *c
         d.pause = false;
       }
     }
+    /* The engine lets a resume made since its own mark win, so own the pause here. */
+    if (d.pause)
+      hts_setpause(opt, 1);
   }
   LeaveCriticalSection(&WhttReloginLock);
   if (d.prompt)

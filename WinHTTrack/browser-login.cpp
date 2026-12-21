@@ -359,6 +359,7 @@ BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest
   info.url = ansiOf(result.url);
   info.error = ansiOf(result.error);
   info.note = ansiOf(result.note);
+  info.lost = result.lost;
   info.cookies = result.cookies;
   info.dropped += result.dropped;
   return info;
