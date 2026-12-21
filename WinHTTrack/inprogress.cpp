@@ -1204,8 +1204,9 @@ LRESULT Cinprogress::OnRelogin(WPARAM wParam,LPARAM lParam) {
         queued = hts_reload_bundles(opt) == HTS_LIVE_OK;
       }
       if (queued) {
+        /* Reloads finish in order, so this one ends after any still awaited. */
+        m_reloadTarget = (m_reloadWaiting && m_reloadTarget > done ? m_reloadTarget : done) + 1;
         m_reloadWaiting = TRUE;
-        m_reloadTarget = done + 1;
         m_reloadSince = GetTickCount();
       }
     }

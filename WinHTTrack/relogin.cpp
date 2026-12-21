@@ -45,6 +45,7 @@ void ReloginTracker::Reset() {
   count = 0;
   userPause = false;
   reloadHold = false;
+  stopped = false;
 }
 
 ReloginTracker::Entry *ReloginTracker::Find(const char *bundle) {
@@ -66,7 +67,7 @@ ReloginDecision ReloginTracker::OnChallenge(const char *bundle, const char *targ
     login = "";
   if (bundle_url == NULL)
     bundle_url = "";
-  if (bundle == NULL || strlen(bundle) >= RELOGIN_NAME_MAX)
+  if (stopped || bundle == NULL || strlen(bundle) >= RELOGIN_NAME_MAX)
     return d;
   e = Find(bundle);
   if (e != NULL) {
@@ -116,6 +117,7 @@ void ReloginTracker::Stop() {
     entries[i].state = Spent;
   userPause = false;
   reloadHold = false;
+  stopped = true;
 }
 
 bool ReloginTracker::ReloginHolds() const {
@@ -210,6 +212,8 @@ int reloginCheckCases(char *err, size_t err_size) {
   RELOGIN_CHECK(!t.ShouldPause() && !t.UserPause(), "a stop drops every hold");
   d = t.OnChallenge("d.example");
   RELOGIN_CHECK(!d.pause, "a bundle spent by a stop continues");
+  d = t.OnChallenge("new.example");
+  RELOGIN_CHECK(!d.pause && !d.prompt, "a bundle first seen after a stop continues");
 
   memset(name, 'x', RELOGIN_NAME_MAX);
   name[RELOGIN_NAME_MAX] = '\0';

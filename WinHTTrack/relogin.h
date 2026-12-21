@@ -84,7 +84,8 @@ class ReloginTracker {
      is what ends the loop. */
   void Spend(const char *bundle);
 
-  /* A Stop: spends every bundle and drops every hold, so the crawl never waits. */
+  /* A Stop: spends every bundle, drops every hold, and refuses later prompts, so the
+     crawl never waits. */
   void Stop();
 
   /* The user's own Pause, kept apart so a re-login never resumes it. */
@@ -117,6 +118,7 @@ class ReloginTracker {
   size_t count;
   bool userPause;
   bool reloadHold;
+  bool stopped;
 };
 
 /* Is URL an http or https address? A re-login browser opens nothing else, because the
