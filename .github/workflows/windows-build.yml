@@ -932,6 +932,8 @@ jobs:
           $sep = '=' * 78
           Add-Content $notices "$sep`nwebview2 (linked into WhttBrowserLogin.dll)`n$sep`n"
           Add-Content $notices (Get-Content $wv2.FullName -Raw)
+          # CRLF throughout, like every shipped .txt: Notepad before Windows 10 1809 reads no bare LF.
+          ((Get-Content $notices -Raw) -replace "`r?`n", "`r`n") | Set-Content $notices -NoNewline
           # The GUI refuses to start without lang.def in the app directory, and
           # lang.indexes lets the first run follow the system locale. The engine keeps
           # them in lang\, or at its root before that move, but both ship at the top.
@@ -1049,6 +1051,7 @@ jobs:
           }
           # Every DLL we did not write, and Microsoft's runtime aside, needs a notice.
           $text = Get-Content $notices -Raw
+          if ($text -match "(?<!`r)`n") { throw 'THIRD-PARTY-NOTICES.txt has a bare LF line ending' }
           foreach ($d in Get-ChildItem $bin -Filter *.dll) {
             if ($staged.ContainsKey($d.Name.ToLower()) -or $d.Name -in @('libhttrack.dll', 'WhttBrowserLogin.dll')) { continue }
             if (-not $text.Contains($d.Name)) { throw "THIRD-PARTY-NOTICES.txt names no notice for $($d.Name)" }
