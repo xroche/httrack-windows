@@ -228,10 +228,6 @@
     <ClCompile Include="newlang-key.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
-    <!-- Compiled by tools/test-wiz-scope-label.py as well, and it needs no MFC. -->
-    <ClCompile Include="wiz-scope-label.cpp">
-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
-    </ClCompile>
 
     <!-- C sources: no PCH (they cannot include the C++ StdAfx.h). -->
     <ClCompile Include="HTTrackInterface.c">
@@ -308,7 +304,6 @@
     <ClInclude Include="winprofile-bind.h" />
     <ClInclude Include="wizard2.h" />
     <ClInclude Include="WizLinks.h" />
-    <ClInclude Include="wiz-scope-label.h" />
     <ClInclude Include="WndLayout.h" />
     <ClInclude Include="WizTab.h" />
     <ClInclude Include="XSHBrowseForFolder.h" />

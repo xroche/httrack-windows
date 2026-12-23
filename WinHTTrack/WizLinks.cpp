@@ -31,7 +31,6 @@ Please visit our Website: http://www.httrack.com
 #include "Shell.h"
 #include "WizLinks.h"
 #include "DarkMode.h"
-#include "wiz-scope-label.h"
 
 extern "C" {
   #include "httrack-library.h"
@@ -175,20 +174,20 @@ BOOL WizLinks::OnInitDialog()
 	              // EXCEPTION: OCX Property Pages should return FALSE
 }
 
-// Name the selected host in both scope rows.
 void WizLinks::UpdateScopeLabels()
 {
-  const int sel = m_ctl_hostscope.GetCurSel();
-  CString host;
-  char label[HTS_URLMAXSIZE * 2 + 256];
+  CString host, label;
 
-  if (sel < 0)
+  if (m_fmtExclude.IsEmpty())   // English keeps the .rc captions
     return;
-  m_ctl_hostscope.GetLBText(sel, host);
-  if (WizScopeLabel(m_fmtExclude, host, label, sizeof(label)))
-    SetDlgItemTextLang(this, IDC_ch7, label);
-  if (WizScopeLabel(m_fmtInclude, host, label, sizeof(label)))
-    SetDlgItemTextLang(this, IDC_ch8, label);
+  m_ctl_hostscope.GetLBText(m_ctl_hostscope.GetCurSel(), host);
+  host.Replace("&", "&&");      // else a '&' in the host underlines the next letter
+  label = m_fmtExclude;
+  label.Replace("%s", host);
+  SetDlgItemTextLang(this, IDC_ch7, label);
+  label = m_fmtInclude;
+  label.Replace("%s", host);
+  SetDlgItemTextLang(this, IDC_ch8, label);
 }
 
 void WizLinks::OnSelchangeHostscope()

@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
-"""Compile and run tools/wiz-scope-label-test.cpp, and check that each host-scope row of
-the "Link detected" dialog gets the catalog string that says what the row does.
+"""Check that each host-scope row of the "Link detected" dialog gets the catalog string
+that says what the row does, and that both labels follow the selected host.
 
-Radio 6 (IDC_ch7) excludes the host and radio 7 (IDC_ch8) mirrors it, so a swap there
-makes the dialog do the opposite of its label. lang.def is the engine's, so --engine says
-where it is checked out.
+Radio 6 (IDC_ch7) excludes the host and radio 7 (IDC_ch8) mirrors it, so a swap makes the
+dialog do the opposite of its label. lang.def comes from the engine, so --engine points
+at its checkout.
 """
 
 import argparse
 import os
 import re
-import subprocess
 import sys
-import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXPECTED_LINE = "scope labels ok on 12 checks"
+ROWS = {"m_fmtExclude": ("IDC_ch7", "Ignore"), "m_fmtInclude": ("IDC_ch8", "Mirror")}
 
 
 def read(path):
@@ -32,41 +30,35 @@ def lang_def(text):
     }
 
 
-def row_problems(dialog, strings, rc):
-    """What is wrong with the row wiring, as a list of messages."""
-    problems = []
-    rows = {
-        "m_fmtExclude": ("IDC_ch7", "Ignore"),
-        "m_fmtInclude": ("IDC_ch8", "Mirror"),
-    }
-    # WizLinkAnswer() maps radio 6 to exclude, and DDX_Radio counts from IDC_ch1.
-    if not re.search(
-        r"lnk == 6 \? HTS_WIZARD_SCOPE_EXCLUDE : HTS_WIZARD_SCOPE_INCLUDE", dialog
-    ):
-        problems.append("WizLinkAnswer() no longer maps radio 6 to exclude")
-    for member, (ctl, verb) in rows.items():
+def problems(dialog, strings, rc):
+    found = []
+    if "lnk == 6 ? HTS_WIZARD_SCOPE_EXCLUDE : HTS_WIZARD_SCOPE_INCLUDE" not in dialog:
+        found.append("WizLinkAnswer() no longer maps radio 6 to exclude")
+    for member, (ctl, verb) in ROWS.items():
         m = re.search(r"\b%s = LANG\((LANG_\w+)\)" % member, dialog)
-        if m is None:
-            problems.append("%s is not set from a LANG_ string" % member)
-            continue
-        text = strings.get(m.group(1), "")
+        text = strings.get(m.group(1), "") if m else ""
         if not text.startswith(verb):
-            problems.append(
-                '%s takes %s, "%s", which does not start with %s'
-                % (member, m.group(1), text, verb)
+            found.append(
+                "%s does not take a lang.def string starting with %s" % (member, verb)
             )
-        if not re.search(
-            r"WizScopeLabel\(%s, host, label, sizeof\(label\)\)\)\s*\n\s*"
-            r"SetDlgItemTextLang\(this, %s, label\)" % (member, ctl),
-            dialog,
-        ):
-            problems.append("%s is not the label written to %s" % (member, ctl))
+        wiring = (
+            r"label = %s;\s*label\.Replace\(\"%%s\", host\);\s*"
+            r"SetDlgItemTextLang\(this, %s, label\);"
+        )
+        if not re.search(wiring % (member, ctl), dialog):
+            found.append("%s is not the label written to %s" % (member, ctl))
         m = re.search(r'CONTROL\s+"([^"]*)",%s,' % ctl, rc)
         if m is None or not m.group(1).startswith(verb):
-            problems.append(
-                "the .rc caption of %s does not start with %s" % (ctl, verb)
-            )
-    return problems
+            found.append("the .rc caption of %s does not start with %s" % (ctl, verb))
+    # The labels are filled when the dialog opens and each time the host changes.
+    for call in (
+        r"SetCurSel\(0\);\s*UpdateScopeLabels\(\);",
+        r"ON_CBN_SELCHANGE\(IDC_hostscope, OnSelchangeHostscope\)",
+        r"OnSelchangeHostscope\(\)\s*\{\s*UpdateScopeLabels\(\);",
+    ):
+        if not re.search(call, dialog):
+            found.append("the labels are not refreshed: no match for %s" % call)
+    return found
 
 
 def main():
@@ -76,29 +68,7 @@ def main():
         default=os.path.join(os.path.dirname(ROOT), "httrack"),
         help="the engine checkout holding lang.def",
     )
-    ap.add_argument("--cxx", default=os.environ.get("CXX", "g++"))
     args = ap.parse_args()
-
-    with tempfile.TemporaryDirectory() as tmp:
-        exe = os.path.join(tmp, "wiz-scope-label-test")
-        subprocess.run(
-            [
-                args.cxx,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-o",
-                exe,
-                os.path.join(ROOT, "tools", "wiz-scope-label-test.cpp"),
-                os.path.join(ROOT, "WinHTTrack", "wiz-scope-label.cpp"),
-            ],
-            check=True,
-        )
-        out = subprocess.run(
-            [exe], check=True, capture_output=True, text=True
-        ).stdout.strip()
-    if out != EXPECTED_LINE:
-        sys.exit("expected %r, got %r" % (EXPECTED_LINE, out))
 
     lang_path = os.path.join(args.engine, "lang.def")
     if not os.path.exists(lang_path):
@@ -110,19 +80,26 @@ def main():
     dialog = read(os.path.join(ROOT, "WinHTTrack", "WizLinks.cpp"))
     rc = read(os.path.join(ROOT, "WinHTTrack", "WinHTTrack.rc"))
 
-    problems = row_problems(dialog, strings, rc)
-    if problems:
-        sys.exit("\n".join(problems))
-    # Control: the swap this guards against has to be caught.
-    swapped = (
-        dialog.replace("LANG(LANG_M11)", "LANG(@)")
-        .replace("LANG(LANG_M10)", "LANG(LANG_M11)")
-        .replace("LANG(@)", "LANG(LANG_M10)")
-    )
-    if swapped == dialog or not row_problems(swapped, strings, rc):
-        sys.exit("the row check did not catch swapped strings, so it checks nothing")
-    print(out)
-    print("scope rows ok: exclude says Ignore, include says Mirror")
+    found = problems(dialog, strings, rc)
+    if found:
+        sys.exit("\n".join(found))
+
+    # Controls: each way of breaking the dialog has to fail.
+    swap = {
+        "LANG_M10": "LANG_M11",
+        "LANG_M11": "LANG_M10",
+        "IDC_ch7": "IDC_ch8",
+        "IDC_ch8": "IDC_ch7",
+    }
+    mutants = {
+        "strings swapped": re.sub(r"LANG_M1[01]\b", lambda m: swap[m.group()], dialog),
+        "rows swapped": re.sub(r"IDC_ch[78]\b", lambda m: swap[m.group()], dialog),
+        "never refreshed": dialog.replace("UpdateScopeLabels();", ";"),
+    }
+    for what, mutant in mutants.items():
+        if mutant == dialog or not problems(mutant, strings, rc):
+            sys.exit("the check passed with the %s, so it checks nothing" % what)
+    print("scope rows ok on %d checks and %d controls" % (len(ROWS), len(mutants)))
 
 
 if __name__ == "__main__":

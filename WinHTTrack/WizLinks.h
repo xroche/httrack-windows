@@ -77,8 +77,9 @@ public:
 
 // Implementation
 protected:
-	// Catalog labels of the exclude (IDC_ch7) and include (IDC_ch8) rows; empty keeps the .rc text.
+	// Catalog labels of the exclude (IDC_ch7) and include (IDC_ch8) rows, empty in English.
 	CString m_fmtExclude, m_fmtInclude;
+	// Write the selected host into both labels.
 	void UpdateScopeLabels();
 
 	// Generated message map functions
