@@ -36,11 +36,10 @@ Please visit our Website: http://www.httrack.com
 
 #include <stddef.h>
 
-/* Writes to HOST the proxy host that the Internet Settings ProxyServer value SERVER sets
-   for http, then https, as a NUL-terminated string of at most SIZE bytes. SERVER is either
-   one "host:port" for every protocol or a list such as "http=a:80;https=b:443". The port
-   is not part of HOST. Returns 0, with HOST empty, when there is no such proxy or it does
-   not fit. */
-int systemProxyHost(const char *server, char *host, size_t size);
+/* Copies to HOST, NUL-terminated in SIZE > 0 bytes, the host of the proxy that SERVER sets
+   for http, else for https, else for every protocol. SERVER is the Internet Settings
+   ProxyServer value, such as "proxy:8080" or "http=a:80;https=b:443". HOST holds no port.
+   Returns false, with HOST empty, when there is no such host or it does not fit. */
+bool systemProxyHost(const char *server, char *host, size_t size);
 
 #endif

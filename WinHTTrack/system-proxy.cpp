@@ -35,72 +35,70 @@ Please visit our Website: http://www.httrack.com
 
 #include <string.h>
 
-/* Does S start with the lowercase PREFIX of LEN bytes, ignoring ASCII case? */
-static int prefixNoCase(const char *s, const char *prefix, size_t len) {
-  for(size_t i = 0 ; i < len ; i++) {
-    char c = s[i];
+#include "ascii-nocase.h"
 
-    if (c >= 'A' && c <= 'Z')
-      c = (char) (c - 'A' + 'a');
-    if (c != prefix[i])
-      return 0;
-  }
-  return 1;
+static bool isSeparator(char c) {
+  return c == ';' || c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
-/* Copies the host of the "[scheme://]host[:port]" entry [p, end) to HOST. */
-static int proxyEntryHost(const char *p, const char *end, char *host, size_t size) {
-  const char *scheme = p;
+/* Copies the host of the "[http[s]://]host[:port][/path]" entry [p, end) to HOST. */
+static bool proxyEntryHost(const char *p, const char *end, char *host, size_t size) {
+  const char *const colon = (const char *) memchr(p, ':', (size_t) (end - p));
   const char *stop;
   size_t len;
 
-  while (scheme + 3 <= end && memcmp(scheme, "://", 3) != 0)
-    scheme++;
-  if (scheme + 3 <= end)
-    p = scheme + 3;
+  if (colon != NULL && colon[1] == '/' && colon[2] == '/') {
+    if (!startsWithNoCase(p, "http:") && !startsWithNoCase(p, "https:"))
+      return false;                       /* a socks:// or ftp:// proxy */
+    p = colon + 3;
+  }
   if (p < end && *p == '[') {             /* an IPv6 address keeps its brackets */
     stop = (const char *) memchr(p, ']', (size_t) (end - p));
-    stop = stop != NULL ? stop + 1 : end;
-  } else {
-    stop = (const char *) memchr(p, ':', (size_t) (end - p));
     if (stop == NULL)
-      stop = end;
+      return false;
+    stop++;
+  } else {
+    stop = p;
+    while (stop < end && *stop != ':' && *stop != '/')
+      stop++;
   }
   len = (size_t) (stop - p);
-  if (len == 0 || len >= size)
-    return 0;
+  if (len == 0 || len >= size || memchr(p, '=', len) != NULL)
+    return false;
   memcpy(host, p, len);
   host[len] = '\0';
-  return 1;
+  return true;
 }
 
-int systemProxyHost(const char *server, char *host, size_t size) {
+bool systemProxyHost(const char *server, char *host, size_t size) {
   static const char *const wanted[] = { "http=", "https=" };
+  const char *any = NULL, *anyEnd = NULL;
 
-  if (size == 0)
-    return 0;
   host[0] = '\0';
-  if (server == NULL)
-    return 0;
   for(size_t w = 0 ; w < sizeof(wanted) / sizeof(wanted[0]) ; w++) {
-    const size_t wlen = strlen(wanted[w]);
     const char *p = server;
 
-    while (*p != '\0') {
+    for(;;) {
       const char *end;
 
-      while (*p == ';' || *p == ' ')
+      while (isSeparator(*p))
         p++;
-      end = p + strcspn(p, "; ");
-      if (end == p)
+      if (*p == '\0')
         break;
-      if (memchr(p, '=', (size_t) (end - p)) == NULL) {   /* one proxy for every protocol */
-        return proxyEntryHost(p, end, host, size);
-      } else if ((size_t) (end - p) > wlen && prefixNoCase(p, wanted[w], wlen)) {
-        return proxyEntryHost(p + wlen, end, host, size);
+      end = p;
+      while (*end != '\0' && !isSeparator(*end))
+        end++;
+      const size_t len = (size_t) (end - p);
+      if (memchr(p, '=', len) == NULL) {
+        if (any == NULL) {                /* an entry without '=' serves every protocol */
+          any = p;
+          anyEnd = end;
+        }
+      } else if (startsWithNoCase(p, wanted[w])) {
+        return proxyEntryHost(p + strlen(wanted[w]), end, host, size);
       }
       p = end;
     }
   }
-  return 0;
+  return any != NULL && proxyEntryHost(any, anyEnd, host, size);
 }

@@ -85,7 +85,6 @@ Cinfoend::Cinfoend()
 {
   this_Cinfoend=this;
   tm=0;
-  m_errors=0;
 	//{{AFX_DATA_INIT(Cinfoend)
 	//}}AFX_DATA_INIT
 }
@@ -175,7 +174,7 @@ void Cinfoend::Onlog()
   if ( (fexist(fconcat(catbuff,sizeof(catbuff),pathlog,"hts-err.txt")))
     || (fexist(fconcat(catbuff,sizeof(catbuff),pathlog,"hts-log.txt"))) ) {
     strcpybuff(form.pathlog,pathlog);
-    form.type_log = m_errors ? 0 : 1;   // "View error log" opens on the error log
+    form.type_log = m_errors ? 0 : 1;   // 0 opens hts-err.txt, 1 hts-log.txt
     form.DoModal();
   } else {
     char s[HTS_URLMAXSIZE*2];

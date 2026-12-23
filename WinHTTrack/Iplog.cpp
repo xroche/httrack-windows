@@ -59,7 +59,6 @@ Ciplog::Ciplog(CWnd* pParent /*=NULL*/)
   timer=0;
   txt="\n";
   type=-1;
-  type_log=1;
   type_filter=0;
   filter=0;
 	//{{AFX_DATA_INIT(Ciplog)

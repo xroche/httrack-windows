@@ -185,7 +185,7 @@ BOOL COptionTab10::OnInitDialog()
     char data[1024];
     char host[256];
     if (RegQueryValueEx(phkResult,"ProxyEnable",0,&type,(unsigned char*)&enabled,&datasize)==ERROR_SUCCESS
-      && type==REG_DWORD && enabled!=0) {
+      && datasize==sizeof(enabled) && enabled!=0) {
       datasize=sizeof(data)-1;
       if (RegQueryValueEx(phkResult,"ProxyServer",0,&type,(unsigned char*)data,&datasize)==ERROR_SUCCESS
         && type==REG_SZ) {

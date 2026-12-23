@@ -10,17 +10,27 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_LINE = "system proxy ok on 17 checks"
+EXPECTED_LINE = "system proxy ok on 28 checks"
 
 
 def main():
     page = open(
         os.path.join(ROOT, "WinHTTrack", "OptionTab10.cpp"), encoding="utf-8"
     ).read()
-    if not re.search(r"\bsystemProxyHost\(data, host, sizeof\(host\)\)", page):
-        sys.exit("OptionTab10.cpp no longer offers the proxy through systemProxyHost()")
-    if not re.search(r'"ProxyEnable"', page):
-        sys.exit("OptionTab10.cpp no longer skips a proxy Windows has turned off")
+    page = re.sub(r"/\*.*?\*/|//[^\n]*", "", page, flags=re.S)
+    for pattern, why in (
+        (
+            r"if \(systemProxyHost\(data, host, sizeof\(host\)\)\)\s*"
+            r"m_ctl_prox\.AddString\(host\);",
+            "no longer offers the host systemProxyHost() picked",
+        ),
+        (
+            r'"ProxyEnable".*?enabled!=0\) \{\s*datasize=sizeof\(data\)-1;',
+            "no longer skips a proxy Windows has turned off",
+        ),
+    ):
+        if not re.search(pattern, page, re.S):
+            sys.exit("OptionTab10.cpp " + why)
 
     cxx = os.environ.get("CXX", "g++")
     with tempfile.TemporaryDirectory() as tmp:
