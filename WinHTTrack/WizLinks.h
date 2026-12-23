@@ -46,6 +46,9 @@ int WizHostScopes(const char* url, CStringArray& out);
 // Public only for --selftest.
 bool WizLinkAnswer(int lnk, int scope, char *dst, size_t dstsize);
 
+// Return the catalog label fmt with its %s naming host. Public only for --selftest.
+CString WizScopeLabel(const char *fmt, CString host);
+
 class WizLinks : public CDialog
 {
   // gestion timer flash

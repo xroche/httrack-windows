@@ -391,6 +391,55 @@ static void selftestCheckBuildRows(int lang, const char *name, void *ctx) {
   got->nlangs++;
 }
 
+/* A long host, so a scope row too narrow for its label loses the verb rather than a tail. */
+static const char selftestScopeHost[] = "www.department-of-physics.example.ac.uk";
+
+struct SelftestScopeFit {
+  HWND dlg;
+  int nlangs, nchecks;
+};
+
+static INT_PTR CALLBACK selftestNoDlgProc(HWND, UINT, WPARAM, LPARAM) {
+  return FALSE;
+}
+
+/* This holds each IDD_wizard_lnk scope row to its label, because a clipped verb makes both
+   rows read alike. A code page 1252 runner sees non-Latin scripts as '?', so only Latin
+   ones are measured true to size. */
+static void selftestCheckScopeFit(int lang, const char *name, void *ctx) {
+  struct SelftestScopeFit *const fit = (struct SelftestScopeFit *) ctx;
+  const struct { int id; const char *fmt; } rows[] = {
+    { IDC_ch7, LANG(LANG_M11) }, { IDC_ch8, LANG(LANG_M10) }
+  };
+
+  for(int r=0 ; r<2 ; r++) {
+    const HWND ctl = GetDlgItem(fit->dlg, rows[r].id);
+    const CString label = WizScopeLabel(rows[r].fmt, selftestScopeHost);
+    RECT box, text;
+    LONG wrap;
+    HDC dc;
+    HGDIOBJ font;
+
+    GetClientRect(ctl, &box);
+    wrap = box.right - GetSystemMetrics(SM_CXMENUCHECK) - 4;   /* less the radio glyph */
+    SetRect(&text, 0, 0, wrap, 0);
+    dc = GetDC(ctl);
+    font = SelectObject(dc, (HGDIOBJ) SendMessage(ctl, WM_GETFONT, 0, 0));
+    DrawTextA(dc, label, -1, &text, DT_CALCRECT | DT_WORDBREAK);
+    SelectObject(dc, font);
+    ReleaseDC(ctl, dc);
+    if (text.right > wrap || text.bottom > box.bottom) {
+      fprintf(stderr, "FATAL: scope row %d needs %dx%d px in %s (language %d), it has %dx%d:"
+              " '%s'\n", r, (int) text.right, (int) text.bottom, name, lang,
+              (int) box.right, (int) box.bottom, (LPCSTR) label);
+      fflush(stderr);
+      ExitProcess(3);
+    }
+    fit->nchecks++;
+  }
+  fit->nlangs++;
+}
+
 /* Set by --selftest. Startup failures must then report on stderr and exit non-zero
    rather than raise a message box: nobody is there to click it, and a modal dialog
    would hang a headless run instead of failing it. */
@@ -2183,6 +2232,27 @@ BOOL CWinHTTrackApp::InitInstance()
           nchecks++;
       }
       printf("wizard answers ok on %d checks\n", nchecks);
+    }
+    {
+      struct SelftestScopeFit fit = { NULL, 0, 0 };
+      int nlangs;
+
+      fit.dlg = CreateDialogParam(AfxGetResourceHandle(), MAKEINTRESOURCE(IDD_wizard_lnk),
+                                  NULL, selftestNoDlgProc, 0);
+      if (fit.dlg == NULL) {
+        fprintf(stderr, "FATAL: cannot create the Link detected dialog (%lu)\n", GetLastError());
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      nlangs = selftestWalkCatalogs(selftestCheckScopeFit, &fit);
+      DestroyWindow(fit.dlg);
+      if (nlangs < 1 || fit.nlangs != nlangs) {
+        fprintf(stderr, "FATAL: measured the scope rows in %d of %d languages\n",
+                fit.nlangs, nlangs);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("scope rows fit ok on %d checks in %d languages\n", fit.nchecks, nlangs);
     }
     /* The answer is an index into this menu, so it must be the engine's list in the
        engine's order. Same cases as the engine's 292_engine-wizard-scope.test. */
