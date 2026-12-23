@@ -404,6 +404,10 @@ runs:
         if ("$so" -notmatch 'wizard answers ok on 22 checks') {
           throw "selftest did not check the wizard answers"
         }
+        # Two rows in every language, held against the roster the language list printed.
+        if ("$so" -notmatch "scope rows fit ok on $(2 * $nlangs) checks in $nlangs languages") {
+          throw "selftest did not check that the Link detected scope rows fit in every language"
+        }
         # The answer indexes this menu, so it must stay the engine's list in the engine's order.
         if ("$so" -notmatch 'wizard scopes ok on 2 checks') {
           throw "selftest did not check the wizard host scopes"

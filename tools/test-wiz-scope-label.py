@@ -41,11 +41,8 @@ def problems(dialog, strings, rc):
             found.append(
                 "%s does not take a lang.def string starting with %s" % (member, verb)
             )
-        wiring = (
-            r"label = %s;\s*label\.Replace\(\"%%s\", host\);\s*"
-            r"SetDlgItemTextLang\(this, %s, label\);"
-        )
-        if not re.search(wiring % (member, ctl), dialog):
+        wiring = r"SetDlgItemTextLang\(this, %s, WizScopeLabel\(%s, host\)\);"
+        if not re.search(wiring % (ctl, member), dialog):
             found.append("%s is not the label written to %s" % (member, ctl))
         m = re.search(r'CONTROL\s+"([^"]*)",%s,' % ctl, rc)
         if m is None or not m.group(1).startswith(verb):

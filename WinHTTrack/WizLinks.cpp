@@ -174,20 +174,24 @@ BOOL WizLinks::OnInitDialog()
 	              // EXCEPTION: OCX Property Pages should return FALSE
 }
 
+CString WizScopeLabel(const char *fmt, CString host)
+{
+  CString label = fmt;
+
+  host.Replace("&", "&&");      // else a '&' in the host underlines the next letter
+  label.Replace("%s", host);
+  return label;
+}
+
 void WizLinks::UpdateScopeLabels()
 {
-  CString host, label;
+  CString host;
 
   if (m_fmtExclude.IsEmpty())   // English keeps the .rc captions
     return;
   m_ctl_hostscope.GetLBText(m_ctl_hostscope.GetCurSel(), host);
-  host.Replace("&", "&&");      // else a '&' in the host underlines the next letter
-  label = m_fmtExclude;
-  label.Replace("%s", host);
-  SetDlgItemTextLang(this, IDC_ch7, label);
-  label = m_fmtInclude;
-  label.Replace("%s", host);
-  SetDlgItemTextLang(this, IDC_ch8, label);
+  SetDlgItemTextLang(this, IDC_ch7, WizScopeLabel(m_fmtExclude, host));
+  SetDlgItemTextLang(this, IDC_ch8, WizScopeLabel(m_fmtInclude, host));
 }
 
 void WizLinks::OnSelchangeHostscope()
