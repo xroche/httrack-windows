@@ -108,6 +108,7 @@ BEGIN_MESSAGE_MAP(WizLinks, CDialog)
 	ON_WM_DESTROY()
 	ON_WM_TIMER()
 	ON_WM_CTLCOLOR()
+	ON_CBN_SELCHANGE(IDC_hostscope, OnSelchangeHostscope)
 	//}}AFX_MSG_MAP
 	ON_COMMAND(ID_HELP, OnHelp)
 END_MESSAGE_MAP()
@@ -144,8 +145,8 @@ BOOL WizLinks::OnInitDialog()
     SetDlgItemTextCP(this, IDC_ch5,LANG(LANG_M7)); // "Miroir du site");
     SetDlgItemTextCP(this, IDC_ch6,LANG(LANG_M8)); // "Miroir du domaine entier");
     SetDlgItemTextCP(this, IDskipall,LANG(LANG_M9)); // "Ignorer tout");
-    SetDlgItemTextLang(this, IDC_ch7,LANG(LANG_M10));
-    SetDlgItemTextLang(this, IDC_ch8,LANG(LANG_M11));
+    m_fmtExclude = LANG(LANG_M11);   // "Ignore %s and every host below it"
+    m_fmtInclude = LANG(LANG_M10);   // "Mirror %s and every host below it"
     SetDlgItemTextLang(this, IDOK,LANG(LANG_OK));
   }
 
@@ -163,12 +164,35 @@ BOOL WizLinks::OnInitDialog()
       GetDlgItem(IDC_ch7)->EnableWindow(FALSE);
       GetDlgItem(IDC_ch8)->EnableWindow(FALSE);
       m_ctl_hostscope.EnableWindow(FALSE);
-    } else
+    } else {
       m_ctl_hostscope.SetCurSel(0);
+      UpdateScopeLabels();
+    }
   }
 
 	return TRUE;  // return TRUE unless you set the focus to a control
 	              // EXCEPTION: OCX Property Pages should return FALSE
+}
+
+void WizLinks::UpdateScopeLabels()
+{
+  CString host, label;
+
+  if (m_fmtExclude.IsEmpty())   // English keeps the .rc captions
+    return;
+  m_ctl_hostscope.GetLBText(m_ctl_hostscope.GetCurSel(), host);
+  host.Replace("&", "&&");      // else a '&' in the host underlines the next letter
+  label = m_fmtExclude;
+  label.Replace("%s", host);
+  SetDlgItemTextLang(this, IDC_ch7, label);
+  label = m_fmtInclude;
+  label.Replace("%s", host);
+  SetDlgItemTextLang(this, IDC_ch8, label);
+}
+
+void WizLinks::OnSelchangeHostscope()
+{
+  UpdateScopeLabels();
 }
 
 void WizLinks::OnDestroy() 

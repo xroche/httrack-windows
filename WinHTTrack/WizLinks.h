@@ -77,6 +77,10 @@ public:
 
 // Implementation
 protected:
+	// Catalog labels of the exclude (IDC_ch7) and include (IDC_ch8) rows, empty in English.
+	CString m_fmtExclude, m_fmtInclude;
+	// Write the selected host into both labels.
+	void UpdateScopeLabels();
 
 	// Generated message map functions
 	//{{AFX_MSG(WizLinks)
@@ -85,6 +89,7 @@ protected:
 	afx_msg void OnDestroy();
 	afx_msg void OnTimer(UINT_PTR nIDEvent);
 	afx_msg HBRUSH OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor);
+	afx_msg void OnSelchangeHostscope();
 	//}}AFX_MSG
 	DECLARE_MESSAGE_MAP()
 };

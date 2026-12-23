@@ -98,6 +98,9 @@ jobs:
       # breaks one of its ordering rules at a time to prove the run notices.
       - name: Every catalog string resolves, and a broken loader rule reds
         run: python3 tools/test-newlang-key.py --engine engine
+      # Reads the engine's lang.def.
+      - name: Each Link detected scope row says what it does, and a swap reds
+        run: python3 tools/test-wiz-scope-label.py --engine engine
       # A mismatch here means a selftest line and its CI matcher drifted apart.
       - name: Selftest lines and their matchers name each other
         run: |
