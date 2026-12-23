@@ -404,7 +404,7 @@ runs:
         if ("$so" -notmatch 'wizard answers ok on 22 checks') {
           throw "selftest did not check the wizard answers"
         }
-        # Two rows in every language, held against the roster the language list printed.
+        # Two rows in every language.
         if ("$so" -notmatch "scope rows fit ok on $(2 * $nlangs) checks in $nlangs languages") {
           throw "selftest did not check that the Link detected scope rows fit in every language"
         }

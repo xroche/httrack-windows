@@ -403,9 +403,9 @@ static INT_PTR CALLBACK selftestNoDlgProc(HWND, UINT, WPARAM, LPARAM) {
   return FALSE;
 }
 
-/* This holds each host-scope row of IDD_wizard_lnk to its label with that host filled in.
-   Verb-last languages put the verb at the end, so a clipped label leaves both rows
-   reading alike. */
+/* This holds each IDD_wizard_lnk scope row to its label, because a clipped verb makes both
+   rows read alike. A code page 1252 runner sees non-Latin scripts as '?', so only Latin
+   ones are measured true to size. */
 static void selftestCheckScopeFit(int lang, const char *name, void *ctx) {
   struct SelftestScopeFit *const fit = (struct SelftestScopeFit *) ctx;
   const struct { int id; const char *fmt; } rows[] = {
