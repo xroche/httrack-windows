@@ -183,8 +183,8 @@ def main():
     if body is None:
         sys.exit("cannot find compute_options() in Shell.cpp")
     for field in GLUED:
-        uses = re.findall(r"(.{0,6})maintab->%s\b" % re.escape(field), body.group(1))
-        if not uses or any(not u.endswith("glued(") for u in uses):
+        uses = re.findall(r"(.{0,7})maintab->%s\b" % re.escape(field), body.group(1))
+        if not uses or any(not re.search(r"\bglued\($", u) for u in uses):
             sys.exit(
                 "compute_options() glues %s into the cluster without glued()" % field
             )
