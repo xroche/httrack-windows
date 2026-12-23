@@ -98,6 +98,9 @@ jobs:
       # breaks one of its ordering rules at a time to prove the run notices.
       - name: Every catalog string resolves, and a broken loader rule reds
         run: python3 tools/test-newlang-key.py --engine engine
+      # Needs lang.def, because a swapped string makes the dialog do the opposite of its label.
+      - name: The host-scope labels of the Link detected dialog
+        run: python3 tools/test-wiz-scope-label.py --engine engine
       # A mismatch here means a selftest line and its CI matcher drifted apart.
       - name: Selftest lines and their matchers name each other
         run: |
