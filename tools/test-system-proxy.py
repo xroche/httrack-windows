@@ -4,13 +4,14 @@ parser it tests."""
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_LINE = "system proxy ok on 28 checks"
+EXPECTED_LINE = "system proxy ok on 36 checks"
 
 
 def main():
@@ -32,7 +33,8 @@ def main():
         if not re.search(pattern, page, re.S):
             sys.exit("OptionTab10.cpp " + why)
 
-    cxx = os.environ.get("CXX", "g++")
+    # clang's UBSan sees the null pointer offset an unclosed '[' would make, and gcc's does not.
+    cxx = os.environ.get("CXX") or ("clang++" if shutil.which("clang++") else "g++")
     with tempfile.TemporaryDirectory() as tmp:
         exe = os.path.join(tmp, "system-proxy-test")
         subprocess.run(

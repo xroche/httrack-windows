@@ -41,12 +41,19 @@ static bool isSeparator(char c) {
   return c == ';' || c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
+/* Can C appear in a host name or inside an IPv6 address's brackets? */
+static bool isHostByte(char c) {
+  return (unsigned char) c > ' ' && strchr("=[]/@", c) == NULL;
+}
+
 /* Copies the host of the "[http[s]://]host[:port][/path]" entry [p, end) to HOST. */
 static bool proxyEntryHost(const char *p, const char *end, char *host, size_t size) {
   const char *const colon = (const char *) memchr(p, ':', (size_t) (end - p));
   const char *stop;
   size_t len;
 
+  if (memchr(p, '@', (size_t) (end - p)) != NULL)   /* a user name, not a host */
+    return false;
   if (colon != NULL && colon[1] == '/' && colon[2] == '/') {
     if (!startsWithNoCase(p, "http:") && !startsWithNoCase(p, "https:"))
       return false;                       /* a socks:// or ftp:// proxy */
@@ -63,8 +70,11 @@ static bool proxyEntryHost(const char *p, const char *end, char *host, size_t si
       stop++;
   }
   len = (size_t) (stop - p);
-  if (len == 0 || len >= size || memchr(p, '=', len) != NULL)
+  if (len == 0 || len >= size)
     return false;
+  for(const char *c = *p == '[' ? p + 1 : p ; c < (*p == '[' ? stop - 1 : stop) ; c++)
+    if (!isHostByte(*c))
+      return false;
   memcpy(host, p, len);
   host[len] = '\0';
   return true;
@@ -94,8 +104,9 @@ bool systemProxyHost(const char *server, char *host, size_t size) {
           any = p;
           anyEnd = end;
         }
-      } else if (startsWithNoCase(p, wanted[w])) {
-        return proxyEntryHost(p + strlen(wanted[w]), end, host, size);
+      } else if (startsWithNoCase(p, wanted[w])
+                 && proxyEntryHost(p + strlen(wanted[w]), end, host, size)) {
+        return true;
       }
       p = end;
     }

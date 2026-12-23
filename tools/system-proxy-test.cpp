@@ -37,6 +37,14 @@ int main(void) {
     { "a.example:1 b.example:2", 64, "a.example" },
     { "http==x.example:1", 64, "" },
     { "http=[::1", 64, "" },
+    { "tt[", 64, "" },
+    { "http=[x/y]:80", 64, "" },
+    { "http://user:pass@h.example:80", 64, "" },
+    { "http=a\x01b:80", 64, "" },
+    { "http=;https=b.example:443", 64, "b.example" },
+    { "http=socks://x;https=b.example:2", 64, "b.example" },
+    { "ftp=c.example:1\rhttp=a.example:2", 64, "a.example" },
+    { "ftp=c.example:1\nhttp=a.example:2", 64, "a.example" },
     { "http=a.example:80;https=http://b.example:1", 64, "a.example" },
   };
   int n = 0;

@@ -135,7 +135,6 @@ bool ReloginTracker::ShouldPause() const {
   return userPause || ReloginHolds();
 }
 
-/* Does S start with PREFIX, in any case? PREFIX is lower case. */
 bool reloginWebUrl(const char *url) {
   return url != NULL &&
          (startsWithNoCase(url, "http://") || startsWithNoCase(url, "https://"));
