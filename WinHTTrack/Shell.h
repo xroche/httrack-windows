@@ -416,8 +416,13 @@ void splitTokensInArray(CSimpleArray<CString> &args, const CString &str);
    -O, -F or -N is checked as a word of its own, and a quoted one is refused. */
 BOOL launchTokenRefused(const CString &field, CString *token);
 
-/* Runs the launchTokenRefused() cases against the engine, returning the number of checks
-   or 0 with *ERR naming the disagreement. For --selftest. */
+/* Could a project file not have written some word of FIELD, split as lance() splits the URL
+   and scan-rule boxes? Sets *WORD to the first such word and returns TRUE. A word the user
+   typed may be harmless, so ask before launching rather than refuse. */
+BOOL launchWordUnsafe(const CString &field, CString *word);
+
+/* Runs the launchTokenRefused() and launchWordUnsafe() cases against the engine, returning
+   the number of checks or 0 with *ERR naming the disagreement. For --selftest. */
 int launchCheckCases(CString *err);
 
 /* Split STR on its line breaks, trimming each line and dropping the empty ones.
@@ -543,6 +548,11 @@ BOOL isUserAgentArgument(const CString &value);
 BOOL isFooterArgument(const CString &value);
 BOOL isLangIsoArgument(const CString &value);
 BOOL isRefererArgument(const CString &value);
+/* TRUE if VALUE is only digits, as a number glued into the option cluster must be: any
+   other byte would be read as a further option. */
+BOOL isGluedNumber(const CString &value);
+/* Same, where a decimal part may follow a dot, as for the connections per second. */
+BOOL isGluedRate(const CString &value);
 /* Same for one Accept value, which no control character may enter: the engine replaces
    CR, LF and TAB with spaces, so it would send such a value mangled. */
 BOOL isAcceptArgument(const CString &value);

@@ -323,7 +323,7 @@ runs:
         }
         # A value the engine refuses aborts the mirror. The caps count UTF-8 bytes, so the
         # accented case is the one that matters; it names itself when the codepage skips it.
-        if ("$so" -notmatch 'argv caps ok on 67 checks(?! \(accented)') {
+        if ("$so" -notmatch 'argv caps ok on 78 checks(?! \(accented)') {
           throw "selftest did not check the option-value caps against an accented value"
         }
         # The box sends its kind words as typed. One the engine does not know is read as a
@@ -348,7 +348,7 @@ runs:
           throw "selftest did not check the engine DLL size check"
         }
         # A quoted URL or rule aborts the mirror, so the launch names it first.
-        if ("$so" -notmatch 'launch check ok on 28 checks') {
+        if ("$so" -notmatch 'launch check ok on 35 checks') {
           throw "selftest did not check the words a mirror launch refuses"
         }
         # A rule the splitter mangles reaches the engine as --host-alias "" and aborts the

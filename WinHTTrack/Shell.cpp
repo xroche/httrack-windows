@@ -724,6 +724,15 @@ static BOOL copyCookieFileIntoProject(const CString &chosen, const CString &mine
 }
 
 // parser maintab et calculer options
+// a number glued into the option cluster, or "" when it holds a byte the engine would
+// read as one more option
+static CString glued(const CString &value, BOOL (*fits)(const CString &) = isGluedNumber) {
+  CString v = value;
+
+  v.Trim(' ');
+  return optionValue(v, fits);
+}
+
 void compute_options() { 
   CWaitCursor wait;
   
@@ -830,8 +839,8 @@ void compute_options() {
     ShellOptions->proxyftp = "%f0";   
   
   //depth
-  ShellOptions->depth = maintab->m_option5.m_depth;
-  ShellOptions->extdepth = maintab->m_option5.m_depth2;
+  ShellOptions->depth = glued(maintab->m_option5.m_depth);
+  ShellOptions->extdepth = glued(maintab->m_option5.m_depth2);
   
   if(!maintab->m_option9.m_index) ShellOptions->index = "I0"; else ShellOptions->index = ""; 
   if(!maintab->m_option9.m_index2) ShellOptions->index2 = "%I0"; else ShellOptions->index2 = "%I"; 
@@ -947,33 +956,33 @@ void compute_options() {
 
   if (maintab->m_option9.m_logf) ShellOptions->log = "f2"; else ShellOptions->log = "Q"; 
   
-  if(maintab->m_option5.m_sizemax!=""){
+  if(glued(maintab->m_option5.m_sizemax)!=""){
     ShellOptions->max = "M";
-    ShellOptions->max += maintab->m_option5.m_sizemax;
+    ShellOptions->max += glued(maintab->m_option5.m_sizemax);
   } else ShellOptions->max = "";
   
-  if(maintab->m_option5.m_pausebytes!=""){
+  if(glued(maintab->m_option5.m_pausebytes)!=""){
     ShellOptions->frag = "G";
-    ShellOptions->frag += maintab->m_option5.m_pausebytes;
+    ShellOptions->frag += glued(maintab->m_option5.m_pausebytes);
   } else ShellOptions->frag = "";
   
   
-  if(maintab->m_option5.m_maxhtml!="" || maintab->m_option5.m_othermax!="" ){
+  if(glued(maintab->m_option5.m_maxhtml)!="" || glued(maintab->m_option5.m_othermax)!="" ){
     ShellOptions->maxfile = "m";
-    if(maintab->m_option5.m_othermax!="") ShellOptions->maxfile += maintab->m_option5.m_othermax;
+    if(glued(maintab->m_option5.m_othermax)!="") ShellOptions->maxfile += glued(maintab->m_option5.m_othermax);
     else ShellOptions->maxfile += "0";
-    if(maintab->m_option5.m_maxhtml!="") {ShellOptions->maxfile += ",";ShellOptions->maxfile += maintab->m_option5.m_maxhtml;}
+    if(glued(maintab->m_option5.m_maxhtml)!="") {ShellOptions->maxfile += ",";ShellOptions->maxfile += glued(maintab->m_option5.m_maxhtml);}
     else {ShellOptions->maxfile += ",";ShellOptions->maxfile += "0";}
   } else ShellOptions->maxfile = "";
   
-  if(strcmp(maintab->m_option4.m_connexion,"")!=0){
+  if(strcmp(glued(maintab->m_option4.m_connexion),"")!=0){
     ShellOptions->conn = "c";
-    ShellOptions->conn += maintab->m_option4.m_connexion;
+    ShellOptions->conn += glued(maintab->m_option4.m_connexion);
   } else ShellOptions->conn = "";
   
-  if(strcmp(maintab->m_option4.m_timeout,"")!=0){
+  if(strcmp(glued(maintab->m_option4.m_timeout),"")!=0){
     ShellOptions->time = "T";
-    ShellOptions->time += maintab->m_option4.m_timeout;
+    ShellOptions->time += glued(maintab->m_option4.m_timeout);
   } else ShellOptions->time = "";
   
   // quitter host si timeout ou rate out
@@ -996,30 +1005,30 @@ void compute_options() {
 
   
   //--> max time
-  if(strcmp(maintab->m_option5.m_maxtime,"")!=0){
+  if(strcmp(glued(maintab->m_option5.m_maxtime),"")!=0){
     ShellOptions->maxtime = "E";
-    ShellOptions->maxtime += maintab->m_option5.m_maxtime;
+    ShellOptions->maxtime += glued(maintab->m_option5.m_maxtime);
   } else ShellOptions->maxtime = "";
   
   //--> max rate
-  if(strcmp(maintab->m_option5.m_maxrate,"")!=0){
+  if(strcmp(glued(maintab->m_option5.m_maxrate),"")!=0){
     ShellOptions->maxrate = "A";
-    ShellOptions->maxrate += maintab->m_option5.m_maxrate;
+    ShellOptions->maxrate += glued(maintab->m_option5.m_maxrate);
   } else ShellOptions->maxrate = "";
   
-  if(strcmp(maintab->m_option5.m_maxconn,"")!=0){
+  if(strcmp(glued(maintab->m_option5.m_maxconn, isGluedRate),"")!=0){
     ShellOptions->maxconn = "%c";
-    ShellOptions->maxconn += maintab->m_option5.m_maxconn;
+    ShellOptions->maxconn += glued(maintab->m_option5.m_maxconn, isGluedRate);
   } else ShellOptions->maxconn = "";
   
-  if(strcmp(maintab->m_option5.m_maxlinks,"")!=0){
+  if(strcmp(glued(maintab->m_option5.m_maxlinks),"")!=0){
     ShellOptions->maxlinks = "#L";
-    ShellOptions->maxlinks += maintab->m_option5.m_maxlinks;
+    ShellOptions->maxlinks += glued(maintab->m_option5.m_maxlinks);
   } else ShellOptions->maxlinks = "";
   
-  if(strcmp(maintab->m_option4.m_rate,"")!=0){
+  if(strcmp(glued(maintab->m_option4.m_rate),"")!=0){
     ShellOptions->rate = "J";
-    ShellOptions->rate += maintab->m_option4.m_rate;
+    ShellOptions->rate += glued(maintab->m_option4.m_rate);
   } else ShellOptions->rate = "";
   
   // passing a value these fields cannot carry would abort the mirror
@@ -1040,9 +1049,9 @@ void compute_options() {
   ShellOptions->default_referer = optionValue(maintab->m_option6.m_default_referer,
                                               isRefererArgument);
 
-  if(strcmp(maintab->m_option4.m_retry,"")!=0){
+  if(strcmp(glued(maintab->m_option4.m_retry),"")!=0){
     ShellOptions->retry = "R";
-    ShellOptions->retry += maintab->m_option4.m_retry;
+    ShellOptions->retry += glued(maintab->m_option4.m_retry);
   } else ShellOptions->retry = "";
   
   if(strcmp(maintab->m_option7.m_url2,"")!=0){

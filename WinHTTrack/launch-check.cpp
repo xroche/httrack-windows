@@ -65,6 +65,36 @@ BOOL launchTokenRefused(const CString &field, CString *token) {
 }
 
 // see Shell.h
+BOOL launchWordUnsafe(const CString &field, CString *word) {
+  CSimpleArray<CString> words;
+  char **list;                               // freet() nulls what it frees, so not const
+  int bad = 0;
+  BOOL safe;
+  int i;
+
+  splitTokensInArray(words, field);          // the split lance() makes of the same box
+  list = (char **) calloct(words.GetSize() + 1, sizeof(*list));
+  safe = list != NULL;
+  for(i = 0 ; safe && i < words.GetSize() ; i++) {
+    if ((list[i] = strdupt_utf8(words[i])) == NULL) {   // the bytes argv will carry
+      safe = FALSE;
+      bad = i;
+    }
+  }
+  if (safe)
+    safe = hts_profile_words_safe(words.GetSize(), (const char *const *) list, &bad)
+      ? TRUE : FALSE;
+  if (list != NULL) {
+    for(i = 0 ; i < words.GetSize() ; i++)
+      freet(list[i]);
+    freet(list);
+  }
+  if (!safe)
+    *word = bad >= 0 && bad < words.GetSize() ? words[bad] : CString("");
+  return !safe;
+}
+
+// see Shell.h
 BOOL engineTakesValue(const char *option, const CString &value) {
   char *utf8 = strdupt_utf8(value);          // the bytes argv will carry; freet() nulls it
   char *words[] = { (char *) "winhttrack", (char *) option, utf8 };
@@ -116,6 +146,33 @@ int launchCheckCases(CString *err) {
       snprintf(msg, sizeof(msg), "launch check of '%s' refused '%s', expected '%s'",
                cases[k].field, refused ? (LPCSTR) token : "(nothing)",
                cases[k].refused != NULL ? cases[k].refused : "(nothing)");
+      *err = msg;
+      return 0;
+    }
+    nchecks++;
+  }
+  /* The words a project file could not have written, which a launch asks about. */
+  static const struct { const char *field; const char *unsafe; } unsafe[] = {
+    { "https://a.example/\r\nhttps://b.example/", NULL },
+    { "-*.gif\r\n+*.example.com/*\r\n-mime:application/*", NULL },
+    { "-F Mozilla/5.0", NULL },                       /* a value is a word of its own */
+    { "-V calc.exe", "-V" },
+    { "https://a.example/ -%W x.dll", "-%W" },
+    { "https://a.example/ -F", "-F" },
+    { "https://a.example/\t-F Mozilla\r\n-V calc.exe", "-V" },
+    { NULL, NULL }
+  };
+  for(int k = 0 ; unsafe[k].field != NULL ; k++) {
+    CString word;
+    const BOOL found = launchWordUnsafe(unsafe[k].field, &word);
+
+    if (found != (unsafe[k].unsafe != NULL)
+        || (found && word != unsafe[k].unsafe)) {
+      char msg[1024];
+
+      snprintf(msg, sizeof(msg), "launch safety of '%s' named '%s', expected '%s'",
+               unsafe[k].field, found ? (LPCSTR) word : "(nothing)",
+               unsafe[k].unsafe != NULL ? unsafe[k].unsafe : "(nothing)");
       *err = msg;
       return 0;
     }

@@ -47,7 +47,7 @@ static const char *wiringFault(BOOL (*fits)(const CString &), const char *option
 }
 
 /* Both callers pin the count, so a case deleted from argv-caps.cpp reds here as well. */
-#define AC_EXPECTED_CHECKS 67
+#define AC_EXPECTED_CHECKS 78
 
 int main(void) {
   CString err;

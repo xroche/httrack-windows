@@ -187,6 +187,20 @@ static BOOL isAllDigits(const CString &value) {
 }
 
 // see Shell.h
+BOOL isGluedNumber(const CString &value) {
+  return isAllDigits(value) && fitsEngineArgument(value, HTS_CDLMAXSIZE);
+}
+
+// see Shell.h
+BOOL isGluedRate(const CString &value) {
+  const int dot = value.Find('.');
+
+  if (dot < 0)
+    return isGluedNumber(value);
+  return isAllDigits(value.Left(dot)) && isGluedNumber(value.Mid(dot + 1));
+}
+
+// see Shell.h
 BOOL isSingleFileMaxArgument(const CString &value) {
   char *end;
   LLint v;
@@ -261,6 +275,18 @@ int argvCapsCheckCases(CString *err, int *nskipped) {
       { isAcceptDefaultArgument, "accept default", "image=", 1, FALSE },
       { isAcceptDefaultArgument, "accept default", "text/html,*/*;q=0.8", 1, TRUE },
       { isAcceptDefaultArgument, "accept default", "imagex=y", 1, TRUE },   /* no kind word */
+      /* a letter after the digits would be read as another option of the cluster */
+      { isGluedNumber, "glued number", "3", 1, TRUE },
+      { isGluedNumber, "glued number", "0123456789", 1, TRUE },
+      { isGluedNumber, "glued number", "3V", 1, FALSE },
+      { isGluedNumber, "glued number", "3 ", 1, FALSE },
+      { isGluedNumber, "glued number", "-3", 1, FALSE },
+      { isGluedNumber, "glued number", "0.5", 1, FALSE },
+      { isGluedRate, "glued rate", "0.5", 1, TRUE },
+      { isGluedRate, "glued rate", "4", 1, TRUE },
+      { isGluedRate, "glued rate", "0.5V", 1, FALSE },
+      { isGluedRate, "glued rate", ".5", 1, FALSE },
+      { isGluedRate, "glued rate", "1.2.3", 1, FALSE },
       { NULL, NULL, NULL, 0, FALSE }
     };
 

@@ -19,7 +19,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_LINE = "argv caps ok on 67 checks"
+EXPECTED_LINE = "argv caps ok on 78 checks"
 
 # The caps and the footer default the cases read, copied out of the engine rather than
 # kept here: a copy would stop agreeing with the engine the day the engine's moved.
@@ -58,6 +58,25 @@ MOVED = (
     "isMaxRetryAfterArgument",
     "argvCapsCheckCases",
 )
+
+
+# The option-page fields compute_options() glues as a number into the option cluster.
+GLUED = [
+    "m_option5.m_depth",
+    "m_option5.m_depth2",
+    "m_option5.m_sizemax",
+    "m_option5.m_pausebytes",
+    "m_option5.m_othermax",
+    "m_option5.m_maxhtml",
+    "m_option4.m_connexion",
+    "m_option4.m_timeout",
+    "m_option5.m_maxtime",
+    "m_option5.m_maxrate",
+    "m_option5.m_maxconn",
+    "m_option5.m_maxlinks",
+    "m_option4.m_rate",
+    "m_option4.m_retry",
+]
 
 
 def read(path):
@@ -157,6 +176,19 @@ def main():
             "would hold whether or not the cases ran"
         )
     checked += 1
+
+    # 5. Every number compute_options() glues into the option cluster goes through glued(),
+    #    because a letter after the digits would be read as another option.
+    body = re.search(r"\nvoid compute_options\(\) \{[ \t]*\n(.*?)\n\}", shell, re.S)
+    if body is None:
+        sys.exit("cannot find compute_options() in Shell.cpp")
+    for field in GLUED:
+        uses = re.findall(r"(.{0,7})maintab->%s\b" % re.escape(field), body.group(1))
+        if not uses or any(not re.search(r"\bglued\($", u) for u in uses):
+            sys.exit(
+                "compute_options() glues %s into the cluster without glued()" % field
+            )
+        checked += 1
 
     print("%d source checks pass" % checked)
 
