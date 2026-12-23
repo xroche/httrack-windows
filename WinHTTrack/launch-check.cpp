@@ -73,7 +73,8 @@ BOOL launchWordUnsafe(const CString &field, CString *word) {
   int i;
 
   splitTokensInArray(words, field);          // the split lance() makes of the same box
-  safe = (list = (char **) calloct(words.GetSize() + 1, sizeof(*list))) != NULL;
+  list = (char **) calloct(words.GetSize() + 1, sizeof(*list));
+  safe = list != NULL;
   for(i = 0 ; safe && i < words.GetSize() ; i++) {
     if ((list[i] = strdupt_utf8(words[i])) == NULL) {   // the bytes argv will carry
       safe = FALSE;
@@ -158,6 +159,7 @@ int launchCheckCases(CString *err) {
     { "-V calc.exe", "-V" },
     { "https://a.example/ -%W x.dll", "-%W" },
     { "https://a.example/ -F", "-F" },
+    { "https://a.example/\t-F Mozilla\r\n-V calc.exe", "-V" },
     { NULL, NULL }
   };
   for(int k = 0 ; unsafe[k].field != NULL ; k++) {
