@@ -68,6 +68,7 @@ protected:
   void OnHelpInfo2();
   void OnBye();
   UINT_PTR tm;
+  int m_errors;
 
 	CWndLayout m_layout;
 	void BuildLayout();

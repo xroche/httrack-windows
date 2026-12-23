@@ -31,6 +31,7 @@ Please visit our Website: http://www.httrack.com
 #include "Shell.h"
 #include "OptionTab10.h"
 #include "ProxyId.h"
+#include "system-proxy.h"
 
 #include <ws2tcpip.h>
 #include <Wspiapi.h>
@@ -179,15 +180,18 @@ BOOL COptionTab10::OnInitDialog()
   HKEY phkResult;
   if (RegOpenKeyEx(HKEY_CURRENT_USER,"Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings",0,KEY_READ,&phkResult)==ERROR_SUCCESS) {
     DWORD type=0;
-    DWORD datasize=1000;
+    DWORD enabled=0;
+    DWORD datasize=sizeof(enabled);
     char data[1024];
-    data[0]='\0';
-    if (RegQueryValueEx(phkResult,"ProxyServer",0,&type,(unsigned char*)&data,&datasize)==ERROR_SUCCESS) {
-      if (datasize) {
-        char* a=strchr(data,':');
-        if (a)
-          *a='\0';
-        m_ctl_prox.AddString(data);
+    char host[256];
+    if (RegQueryValueEx(phkResult,"ProxyEnable",0,&type,(unsigned char*)&enabled,&datasize)==ERROR_SUCCESS
+      && datasize==sizeof(enabled) && enabled!=0) {
+      datasize=sizeof(data)-1;
+      if (RegQueryValueEx(phkResult,"ProxyServer",0,&type,(unsigned char*)data,&datasize)==ERROR_SUCCESS
+        && type==REG_SZ) {
+        data[datasize]='\0';             /* a REG_SZ need not be NUL-terminated */
+        if (systemProxyHost(data, host, sizeof(host)))
+          m_ctl_prox.AddString(host);
       }
     }
     RegCloseKey(phkResult);

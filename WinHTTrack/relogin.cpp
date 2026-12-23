@@ -33,6 +33,7 @@ Please visit our Website: http://www.httrack.com
 /* ------------------------------------------------------------ */
 
 #include "relogin.h"
+#include "ascii-nocase.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -132,17 +133,6 @@ bool ReloginTracker::ReloginHolds() const {
 
 bool ReloginTracker::ShouldPause() const {
   return userPause || ReloginHolds();
-}
-
-/* Does S start with PREFIX, in any case? PREFIX is lower case. */
-static bool startsWithNoCase(const char *s, const char *prefix) {
-  for (; *prefix != '\0'; s++, prefix++) {
-    const char c = *s >= 'A' && *s <= 'Z' ? (char) (*s - 'A' + 'a') : *s;
-
-    if (c != *prefix)
-      return false;
-  }
-  return true;
 }
 
 bool reloginWebUrl(const char *url) {

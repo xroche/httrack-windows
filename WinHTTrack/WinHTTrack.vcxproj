@@ -211,6 +211,9 @@
     <ClCompile Include="launch-check.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="system-proxy.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="cookie-file.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>

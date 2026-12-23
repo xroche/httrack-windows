@@ -84,6 +84,7 @@ Cinfoend::Cinfoend()
 	: CPropertyPage(Cinfoend::IDD)
 {
   this_Cinfoend=this;
+  tm=0;
 	//{{AFX_DATA_INIT(Cinfoend)
 	//}}AFX_DATA_INIT
 }
@@ -143,16 +144,16 @@ BOOL Cinfoend::OnInitDialog()
     //SetDlgItemTextCP(this, IDOK,LANG_OK);
   }
 
-  int error = 0;
+  m_errors = 0;
   {
     hts_mirror_stats stats;
     WhttOptGuard guard;
     httrackp *const opt = guard.optIfAny();
 
     if (opt != NULL && HTS_GET_STATS_COPY(opt, &stats) == 1)
-      error = stats.stat.stat_errors;
+      m_errors = stats.stat.stat_errors;
   }
-  if (error) {
+  if (m_errors) {
     SetDlgItemTextCP(this, IDlog,LANG_O14);
     tm=SetTimer(WM_TIMER,250,NULL);
   }
@@ -173,6 +174,7 @@ void Cinfoend::Onlog()
   if ( (fexist(fconcat(catbuff,sizeof(catbuff),pathlog,"hts-err.txt")))
     || (fexist(fconcat(catbuff,sizeof(catbuff),pathlog,"hts-log.txt"))) ) {
     strcpybuff(form.pathlog,pathlog);
+    form.type_log = m_errors ? 0 : 1;   // 0 opens hts-err.txt, 1 hts-log.txt
     form.DoModal();
   } else {
     char s[HTS_URLMAXSIZE*2];
