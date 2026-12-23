@@ -917,6 +917,21 @@ jobs:
           # PDBs stay in the artifact, out of the installer: 2.2 MB to give a user's crash
           # report file:line. The engine's is a bonus, not ours to fix; do not red the build.
           Copy-Item "$eng\*.pdb" $bin -ErrorAction SilentlyContinue
+          # The engine writes the notices for itself and for each vcpkg DLL it ships. It
+          # refuses a DLL that has no notice, so a new port cannot ship without one.
+          $prefix = Join-Path $env:RUNNER_TEMP 'engine-prefix'
+          & pwsh -NoProfile -File httrack\tools\windows-install.ps1 -Prefix $prefix -Platform ${{ matrix.platform }}
+          if ($LASTEXITCODE -ne 0) { throw "the engine's windows-install.ps1 failed" }
+          $notices = Join-Path $bin 'THIRD-PARTY-NOTICES.txt'
+          Copy-Item "$prefix\share\doc\httrack\THIRD-PARTY-NOTICES.txt" $notices
+          Copy-Item "$prefix\share\doc\httrack\license-psl.txt" $bin
+          # WhttBrowserLogin.dll links Microsoft's WebView2 loader statically, under its BSD licence.
+          $wv2 = @(Get-ChildItem 'httrack-windows\BrowserLogin\vcpkg_installed' -Recurse -Filter copyright |
+            Where-Object { $_.Directory.Name -eq 'webview2' }) | Select-Object -First 1
+          if (-not $wv2) { throw 'no copyright file for the webview2 port that WhttBrowserLogin.dll links' }
+          $sep = '=' * 78
+          Add-Content $notices "$sep`nwebview2 (linked into WhttBrowserLogin.dll)`n$sep`n"
+          Add-Content $notices (Get-Content $wv2.FullName -Raw)
           # The GUI refuses to start without lang.def in the app directory, and
           # lang.indexes lets the first run follow the system locale. The engine keeps
           # them in lang\, or at its root before that move, but both ship at the top.
@@ -1031,6 +1046,12 @@ jobs:
           }
           if (-not (Test-Path (Join-Path $bin 'httrack.exe'))) {
             throw "package is missing httrack.exe: the command-line version ships with the GUI"
+          }
+          # Every DLL we did not write, and Microsoft's runtime aside, needs a notice.
+          $text = Get-Content $notices -Raw
+          foreach ($d in Get-ChildItem $bin -Filter *.dll) {
+            if ($staged.ContainsKey($d.Name.ToLower()) -or $d.Name -in @('libhttrack.dll', 'WhttBrowserLogin.dll')) { continue }
+            if (-not $text.Contains($d.Name)) { throw "THIRD-PARTY-NOTICES.txt names no notice for $($d.Name)" }
           }
           if (-not (Test-Path (Join-Path $bin 'WhttBrowserLogin.dll'))) {
             throw "package is missing WhttBrowserLogin.dll: the browser login would stay out of reach"
@@ -1322,7 +1343,7 @@ jobs:
           }
           # Nothing else holds the counts the binding check prints, and a loop that
           # stopped running would otherwise still exit 0.
-          if ("$so" -notmatch "winprofile bindings ok on 533 checks over 101 keys and 9 catalog lists in $nlangs languages \(25 table rows skipped\)") {
+          if ("$so" -notmatch "winprofile bindings ok on 533 checks over 101 keys and 9 catalog lists in $nlangs languages \(26 table rows skipped\)") {
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the winprofile binding check did not run every loop'
           }
