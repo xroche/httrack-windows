@@ -88,6 +88,8 @@ jobs:
       # Same reason, and the caps these values are held against are the engine's.
       - name: The caps on one option value
         run: python3 tools/test-argv-caps.py --engine engine
+      - name: The proxy the options offer from the Windows settings
+        run: python3 tools/test-system-proxy.py
       # Same reason, and the lengths a cookie is held against are cookie_add()'s.
       - name: The login cookies.txt the engine preloads
         run: python3 tools/test-cookie-file.py --engine engine
