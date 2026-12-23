@@ -214,9 +214,12 @@ int launchCheckCases(CString *err) {
     { "https://a.example/ -%W x.dll", "-%W" },
     { "https://a.example/ -F", "-F" },
     { "https://a.example/\t-F Mozilla\r\n-V calc.exe", "-V" },
-    { "https://a.example/#httrack-bundle=a.example", NULL },   /* its own host's login */
-    { "https://b.example/#httrack-bundle=a.example", "https://b.example/#httrack-bundle=a.example" },
-    { "localhost:8080 intranet:8000/wiki https://user:pw@a.example/", NULL },
+    /* the login bundle word a browser login writes, named after the registrable domain */
+    { "https://www.example.com/a?b=1&c=2#httrack-bundle=example.com", NULL },
+    { "https://www.example.org/#httrack-bundle=example.com",
+      "https://www.example.org/#httrack-bundle=example.com" },
+    { "localhost:8080 intranet:8000/wiki https://user:pw@a.example/ user:pw@a.example "
+      "file:///C:/site/index.html", NULL },
     { NULL, NULL }
   };
   for(int k = 0 ; unsafe[k].field != NULL ; k++) {
