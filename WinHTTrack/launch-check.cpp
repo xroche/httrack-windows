@@ -160,6 +160,8 @@ int launchCheckCases(CString *err) {
     { "https://a.example/ -%W x.dll", "-%W" },
     { "https://a.example/ -F", "-F" },
     { "https://a.example/\t-F Mozilla\r\n-V calc.exe", "-V" },
+    { "https://a.example/#httrack-bundle=a.example", NULL },   /* its own host's login */
+    { "https://b.example/#httrack-bundle=a.example", "https://b.example/#httrack-bundle=a.example" },
     { NULL, NULL }
   };
   for(int k = 0 ; unsafe[k].field != NULL ; k++) {

@@ -348,7 +348,7 @@ runs:
           throw "selftest did not check the engine DLL size check"
         }
         # A quoted URL or rule aborts the mirror, so the launch names it first.
-        if ("$so" -notmatch 'launch check ok on 35 checks') {
+        if ("$so" -notmatch 'launch check ok on 37 checks') {
           throw "selftest did not check the words a mirror launch refuses"
         }
         # A rule the splitter mangles reaches the engine as --host-alias "" and aborts the
