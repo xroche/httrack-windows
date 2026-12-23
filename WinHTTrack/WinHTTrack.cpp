@@ -2009,7 +2009,7 @@ BOOL CWinHTTrackApp::InitInstance()
       CString err;
       int nskipped = 0;
       const int nchecks = argvCapsCheckCases(&err, &nskipped);
-      const int expected = 67 - nskipped;
+      const int expected = 78 - nskipped;
 
       if (nchecks == 0) {
         fprintf(stderr, "FATAL: argv caps: %s\n", (LPCSTR) err);

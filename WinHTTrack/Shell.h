@@ -548,6 +548,11 @@ BOOL isUserAgentArgument(const CString &value);
 BOOL isFooterArgument(const CString &value);
 BOOL isLangIsoArgument(const CString &value);
 BOOL isRefererArgument(const CString &value);
+/* TRUE if VALUE is only digits, as a number glued into the option cluster must be: any
+   other byte would be read as a further option. */
+BOOL isGluedNumber(const CString &value);
+/* Same, where a decimal part may follow a dot, as for the connections per second. */
+BOOL isGluedRate(const CString &value);
 /* Same for one Accept value, which no control character may enter: the engine replaces
    CR, LF and TAB with spaces, so it would send such a value mangled. */
 BOOL isAcceptArgument(const CString &value);
