@@ -416,8 +416,13 @@ void splitTokensInArray(CSimpleArray<CString> &args, const CString &str);
    -O, -F or -N is checked as a word of its own, and a quoted one is refused. */
 BOOL launchTokenRefused(const CString &field, CString *token);
 
-/* Runs the launchTokenRefused() cases against the engine, returning the number of checks
-   or 0 with *ERR naming the disagreement. For --selftest. */
+/* Could a project file not have written some word of FIELD, split as lance() splits the URL
+   and scan-rule boxes? Sets *WORD to the first such word and returns TRUE. A word the user
+   typed may be harmless, so ask before launching rather than refuse. */
+BOOL launchWordUnsafe(const CString &field, CString *word);
+
+/* Runs the launchTokenRefused() and launchWordUnsafe() cases against the engine, returning
+   the number of checks or 0 with *ERR naming the disagreement. For --selftest. */
 int launchCheckCases(CString *err);
 
 /* Split STR on its line breaks, trimming each line and dropping the empty ones.

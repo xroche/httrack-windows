@@ -425,6 +425,23 @@ BOOL Ctrans::OnWizardFinish( )
       AfxMessageBox(msg, MB_ICONSTOP);
       return 0;    // cancel
     }
+    // a word a project file could not have written may be one a downloaded file hid there
+    if (launchWordUnsafe(ShellOptions->url, &token))
+      box = "Web Addresses";
+    else if (launchWordUnsafe(ShellOptions->buff_filtres, &token))
+      box = "Scan Rules";
+    if (box != NULL) {
+      CString msg;
+
+      if (token.GetLength() > 200)
+        token = token.Left(200) + "...";
+      msg.Format("The %s box holds a word that HTTrack does not take from a project "
+                 "file:\n\n%s\n\nA project file you downloaded can put such a word there. "
+                 "Start the mirror only if you typed it yourself.\n\nStart the mirror?",
+                 box, (LPCSTR) token);
+      if (AfxMessageBox(msg, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+        return 0;    // cancel
+    }
   }
 
   // Index "top" si nécessaire!
