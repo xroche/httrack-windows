@@ -215,7 +215,7 @@ int launchCheckCases(CString *err) {
     { "https://a.example/ -F", "-F" },
     { "https://a.example/\t-F Mozilla\r\n-V calc.exe", "-V" },
     /* the login bundle word a browser login writes, named after the registrable domain */
-    { "https://www.example.com/a?b=1&c=2#httrack-bundle=example.com", NULL },
+    { "https://www.example.com/a?to=https%3A%2F%2Fx&m=a@b.com#httrack-bundle=example.com", NULL },
     { "https://www.example.org/#httrack-bundle=example.com",
       "https://www.example.org/#httrack-bundle=example.com" },
     { "localhost:8080 intranet:8000/wiki https://user:pw@a.example/ user:pw@a.example "
