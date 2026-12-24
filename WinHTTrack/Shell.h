@@ -416,13 +416,23 @@ void splitTokensInArray(CSimpleArray<CString> &args, const CString &str);
    -O, -F or -N is checked as a word of its own, and a quoted one is refused. */
 BOOL launchTokenRefused(const CString &field, CString *token);
 
-/* Could a project file not have written some word of FIELD, split as lance() splits the URL
-   and scan-rule boxes? Sets *WORD to the first such word and returns TRUE. A word the user
-   typed may be harmless, so ask before launching rather than refuse. */
-BOOL launchWordUnsafe(const CString &field, CString *word);
+/* Does hts_words_dangerous() mark a word of URLS and RULES, split as lance() splits the two
+   boxes and judged together? It adds each marked word, and an option's value, to *MARKED. A
+   launch with a marked word is refused. */
+BOOL launchWordsDangerous(const CString &urls, const CString &rules,
+                          CSimpleArray<CString> *marked);
 
-/* Runs the launchTokenRefused() and launchWordUnsafe() cases against the engine, returning
-   the number of checks or 0 with *ERR naming the disagreement. For --selftest. */
+/* Joins WORDS with a blank line between them, each as launchWordShown() shows it. It shows
+   at most 6 and counts the rest, so the OK button stays on screen. */
+CString launchWordListShown(const CSimpleArray<CString> &words);
+
+/* Returns WORD as a message box may show it. Printable ASCII, letters and digits stay, any
+   other character becomes <U+XXXX>, and characters past 1000 are counted, not shown. A word
+   the code page cannot decode is shown byte by byte. */
+CString launchWordShown(const CString &word);
+
+/* Runs the launch-check cases against the engine, returning the number of checks, or 0 with
+   *ERR naming the disagreement. For --selftest. */
 int launchCheckCases(CString *err);
 
 /* Split STR on its line breaks, trimming each line and dropping the empty ones.

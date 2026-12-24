@@ -37,7 +37,10 @@ Please visit our Website: http://www.httrack.com
 #include "httrack-library.h"         /* first, so the engine's macros win over the stubs */
 #include "mfc-test-stubs.h"          /* CString and the arrays for a harness off Windows */
 #define strdupt_utf8(s) strdupt(s)   /* the harness feeds UTF-8 already */
+#include <locale.h>
+#include <wctype.h>
 void splitTokensInArray(CSimpleArray<CString> &args, const CString &str);
+CString launchWordShown(const CString &word);
 #else
 #include "stdafx.h"
 #include "Shell.h"
@@ -65,33 +68,140 @@ BOOL launchTokenRefused(const CString &field, CString *token) {
 }
 
 // see Shell.h
-BOOL launchWordUnsafe(const CString &field, CString *word) {
+BOOL launchWordsDangerous(const CString &urls, const CString &rules,
+                          CSimpleArray<CString> *marked) {
   CSimpleArray<CString> words;
   char **list;                               // freet() nulls what it frees, so not const
-  int bad = 0;
-  BOOL safe;
+  hts_boolean *marks;
+  BOOL dangerous;
   int i;
 
-  splitTokensInArray(words, field);          // the split lance() makes of the same box
+  splitTokensInArray(words, urls);           // the split lance() makes of the two boxes
+  splitTokensInArray(words, rules);
+  /* an allocation failure counts as dangerous and marks every word */
   list = (char **) calloct(words.GetSize() + 1, sizeof(*list));
-  safe = list != NULL;
-  for(i = 0 ; safe && i < words.GetSize() ; i++) {
-    if ((list[i] = strdupt_utf8(words[i])) == NULL) {   // the bytes argv will carry
-      safe = FALSE;
-      bad = i;
-    }
+  marks = (hts_boolean *) calloct(words.GetSize() + 1, sizeof(*marks));
+  dangerous = list == NULL || marks == NULL;
+  for(i = 0 ; !dangerous && i < words.GetSize() ; i++) {
+    if ((list[i] = strdupt_utf8(words[i])) == NULL)   // the bytes argv will carry
+      dangerous = TRUE;
   }
-  if (safe)
-    safe = hts_profile_words_safe(words.GetSize(), (const char *const *) list, &bad)
+  if (!dangerous)
+    dangerous = hts_words_dangerous(words.GetSize(), (const char *const *) list, marks)
       ? TRUE : FALSE;
+  for(i = 0 ; dangerous && i < words.GetSize() ; i++) {
+    if (marks == NULL || list == NULL || list[i] == NULL || marks[i])
+      marked->Add(words[i]);
+  }
   if (list != NULL) {
     for(i = 0 ; i < words.GetSize() ; i++)
       freet(list[i]);
     freet(list);
   }
-  if (!safe)
-    *word = bad >= 0 && bad < words.GetSize() ? words[bad] : CString("");
-  return !safe;
+  freet(marks);
+  return dangerous;
+}
+
+// see Shell.h
+CString launchWordListShown(const CSimpleArray<CString> &words) {
+  CString shown;
+  int i;
+
+  for(i = 0 ; i < words.GetSize() && i < 6 ; i++) {
+    if (i > 0)
+      shown += "\r\n\r\n";               /* a word that wraps must not look like two */
+    shown += launchWordShown(words[i]);
+  }
+  if (i < words.GetSize()) {
+    char more[64];
+
+    snprintf(more, sizeof(more), "\r\n(%d more not shown)", words.GetSize() - i);
+    shown += more;
+  }
+  return shown;
+}
+
+/* The box holds ANSI bytes, so decode them to UTF-16 to classify each character. The
+   harness reads Latin-1, which is cp1252 outside 0x80-0x9F. */
+#ifdef LAUNCH_CHECK_TEST
+static int boxToWide(const char *s, int n, wchar_t *out) {
+  for(int i = 0 ; i < n ; i++)
+    out[i] = (unsigned char) s[i];
+  return n;
+}
+static BOOL wideIsLetterOrDigit(wchar_t c) {
+  static const BOOL init = setlocale(LC_CTYPE, "C.UTF-8") != NULL;
+
+  return init && iswalnum((wint_t) c) ? TRUE : FALSE;
+}
+static CString wideToBox(wchar_t c) {
+  return CString((char) c, 1);
+}
+#else
+static int boxToWide(const char *s, int n, wchar_t *out) {
+  return n > 0 ? MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, s, n, out, n) : 0;
+}
+static BOOL wideIsLetterOrDigit(wchar_t c) {
+  WORD type = 0, dir = 0;
+
+  /* a right-to-left letter reorders the word around it */
+  return GetStringTypeW(CT_CTYPE1, &c, 1, &type) && (type & (C1_ALPHA | C1_DIGIT)) != 0
+    && GetStringTypeW(CT_CTYPE2, &c, 1, &dir) && dir != C2_RIGHTTOLEFT;
+}
+static CString wideToBox(wchar_t c) {
+  char buf[8];
+  const int n = WideCharToMultiByte(CP_ACP, 0, &c, 1, buf, sizeof(buf), NULL, NULL);
+
+  return CString(buf, n > 0 ? n : 0);
+}
+#endif
+
+// see Shell.h
+CString launchWordShown(const CString &word) {
+  wchar_t *wide = (wchar_t *) calloct(word.GetLength() + 1, sizeof(wchar_t));
+  const int n = wide != NULL ? boxToWide(word, word.GetLength(), wide) : 0;
+  CString shown;
+  int i;
+
+  if (n == 0 && !word.IsEmpty()) {           /* no memory, or bytes the code page refuses */
+    for(i = 0 ; i < word.GetLength() && i < 1000 ; i++) {
+      const unsigned char c = (unsigned char) word[i];
+      char hex[16];
+
+      snprintf(hex, sizeof(hex), c >= 0x20 && c < 0x7F ? "%c" : "<0x%02X>", c);
+      shown += hex;
+    }
+    if (i < word.GetLength()) {
+      char more[64];
+
+      snprintf(more, sizeof(more), " (%d more bytes not shown)", word.GetLength() - i);
+      shown += more;
+    }
+    freet(wide);
+    return shown;
+  }
+  for(i = 0 ; i < n && i < 1000 ; i++) {
+    const wchar_t c = wide[i];
+    /* the Hangul fillers are letters that render blank */
+    const BOOL filler = c == 0x115F || c == 0x1160 || c == 0x3164 || c == 0xFFA0;
+
+    if (c < 0x80 ? c >= 0x20 && c < 0x7F : !filler && wideIsLetterOrDigit(c)) {
+      shown += wideToBox(c);
+    } else {
+      char hex[16];
+
+      snprintf(hex, sizeof(hex), "<U+%04X>", (unsigned int) c);
+      shown += hex;
+    }
+  }
+  if (i < n) {
+    char more[64];
+
+    snprintf(more, sizeof(more), " (%d more characters not shown)", n - i);
+    shown += more;
+  }
+  freet(wide);
+  return shown;
 }
 
 // see Shell.h
@@ -151,28 +261,43 @@ int launchCheckCases(CString *err) {
     }
     nchecks++;
   }
-  /* The words a project file could not have written, which a launch asks about. */
-  static const struct { const char *field; const char *unsafe; } unsafe[] = {
-    { "https://a.example/\r\nhttps://b.example/", NULL },
-    { "-*.gif\r\n+*.example.com/*\r\n-mime:application/*", NULL },
-    { "-F Mozilla/5.0", NULL },                       /* a value is a word of its own */
-    { "-V calc.exe", "-V" },
-    { "https://a.example/ -%W x.dll", "-%W" },
-    { "https://a.example/ -F", "-F" },
-    { "https://a.example/\t-F Mozilla\r\n-V calc.exe", "-V" },
-    { NULL, NULL }
+  /* Words that make a launch refuse, in the Web Addresses and Scan Rules boxes. */
+  static const struct { const char *urls, *rules, *marked; } dangerous[] = {
+    { "https://a.example/\r\nhttps://b.example/", "", NULL },
+    { "", "-*.gif\r\n+*.example.com/*\r\n-mime:application/*", NULL },
+    { "-F Mozilla/5.0", "", NULL },                   /* a value is a word of its own */
+    { "-V calc.exe", "", "-V calc.exe" },
+    { "-V a.exe https://a.example/ -%W x.dll", "", "-V a.exe -%W x.dll" },
+    { "https://a.example/ -%W x.dll", "", "-%W x.dll" },
+    { "https://a.example/ -F", "", "-F" },
+    { "https://a.example/\t-F Mozilla", "-V calc.exe", "-V calc.exe" },
+    { "-V a.exe", "-%W x.dll", "-V a.exe -%W x.dll" },
+    /* a browser login's bundle word, named after the registrable domain */
+    { "https://www.example.com/a?to=https%3A%2F%2Fx&m=a@b.com#httrack-bundle=example.com",
+      "", NULL },
+    { "https://www.example.org/#httrack-bundle=example.com", "",
+      "https://www.example.org/#httrack-bundle=example.com" },
+    /* a proxy in the other box would see the login */
+    { "https://www.example.com/#httrack-bundle=example.com", "-P proxy.example:8080",
+      "https://www.example.com/#httrack-bundle=example.com" },
+    { "localhost:8080 intranet:8000/wiki https://user:pw@a.example/ user:pw@a.example "
+      "file:///C:/site/index.html", "", NULL },
+    { NULL, NULL, NULL }
   };
-  for(int k = 0 ; unsafe[k].field != NULL ; k++) {
-    CString word;
-    const BOOL found = launchWordUnsafe(unsafe[k].field, &word);
+  for(int k = 0 ; dangerous[k].urls != NULL ; k++) {
+    CSimpleArray<CString> marked;
+    CString words;
+    const BOOL found = launchWordsDangerous(dangerous[k].urls, dangerous[k].rules, &marked);
 
-    if (found != (unsafe[k].unsafe != NULL)
-        || (found && word != unsafe[k].unsafe)) {
+    for(int i = 0 ; i < marked.GetSize() ; i++)
+      words += CString(i > 0 ? " " : "") + marked[i];
+    if (found != (dangerous[k].marked != NULL)
+        || (found && words != dangerous[k].marked)) {
       char msg[1024];
 
-      snprintf(msg, sizeof(msg), "launch safety of '%s' named '%s', expected '%s'",
-               unsafe[k].field, found ? (LPCSTR) word : "(nothing)",
-               unsafe[k].unsafe != NULL ? unsafe[k].unsafe : "(nothing)");
+      snprintf(msg, sizeof(msg), "launch danger of '%s' + '%s' marked '%s', expected '%s'",
+               dangerous[k].urls, dangerous[k].rules, found ? (LPCSTR) words : "(nothing)",
+               dangerous[k].marked != NULL ? dangerous[k].marked : "(nothing)");
       *err = msg;
       return 0;
     }
@@ -197,6 +322,51 @@ int launchCheckCases(CString *err) {
 
       snprintf(msg, sizeof(msg), "the engine %s '%s %s', expected the opposite",
                values[k].taken ? "refused" : "took", values[k].option, values[k].value);
+      *err = msg;
+      return 0;
+    }
+    nchecks++;
+  }
+  /* Cases for what the refusal shows of a word. */
+  static const struct { const char *word; const char *shown; } shown[] = {
+    { "https://user:pw@a.example/x", "https://user:pw@a.example/x" },   /* nothing hidden */
+    { "-%W\x01x\x7F", "-%W<U+0001>x<U+007F>" },
+    { "caf\xE9 \xA0\xAD\xA7", "caf\xE9 <U+00A0><U+00AD><U+00A7>" },  /* no-break space, soft hyphen, section sign */
+    { NULL, NULL }
+  };
+  {
+    CSimpleArray<CString> seven;
+
+    for(int i = 0 ; i < 7 ; i++)
+      seven.Add(CString((char) ('a' + i), 1) + (i == 0 ? "\x01" : ""));
+    if (launchWordListShown(seven)
+        != "a<U+0001>\r\n\r\nb\r\n\r\nc\r\n\r\nd\r\n\r\ne\r\n\r\nf\r\n(1 more not shown)") {
+      *err = "a list of 7 words was not cut after 6";
+      return 0;
+    }
+    nchecks++;
+  }
+  /* the cut counts the word's characters, not the escapes they become */
+  {
+    CString expected = CString('a', 990);
+
+    for(int i = 0 ; i < 10 ; i++)
+      expected += "<U+0001>";
+    if (launchWordShown(CString('a', 990) + CString('\x01', 12))
+        != expected + " (2 more characters not shown)") {
+      *err = "a word of 1002 characters was not cut after 1000";
+      return 0;
+    }
+    nchecks++;
+  }
+  for(int k = 0 ; shown[k].word != NULL ; k++) {
+    const CString got = launchWordShown(shown[k].word);
+
+    if (got != shown[k].shown) {
+      char msg[1024];
+
+      snprintf(msg, sizeof(msg), "launch word '%s' shown as '%s', expected '%s'",
+               shown[k].word, (LPCSTR) got, shown[k].shown);
       *err = msg;
       return 0;
     }
