@@ -148,7 +148,7 @@ static BOOL wideIsLetterOrDigit(wchar_t c) {
      reorders the word around it */
   return GetStringTypeW(CT_CTYPE1, &c, 1, &type) && (type & (C1_ALPHA | C1_DIGIT)) != 0
     && GetStringTypeW(CT_CTYPE3, &c, 1, &mark)
-    && (mark & (C3_NONSPACING | C3_DIACRITIC | C3_VOWELMARK)) == 0
+    && (mark & C3_NONSPACING) == 0           /* C3_DIACRITIC is set on a precomposed e-acute too */
     && GetStringTypeW(CT_CTYPE2, &c, 1, &dir) && dir != C2_RIGHTTOLEFT;
 }
 static CString wideToBox(wchar_t c) {
