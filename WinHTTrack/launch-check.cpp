@@ -142,13 +142,10 @@ static int boxToWide(const char *s, int n, wchar_t *out) {
   return n > 0 ? MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, s, n, out, n) : 0;
 }
 static BOOL wideIsLetterOrDigit(wchar_t c) {
-  WORD type = 0, mark = 0, dir = 0;
+  WORD type = 0, dir = 0;
 
-  /* a combining mark prints on top of the character before it, and a right-to-left letter
-     reorders the word around it */
+  /* a right-to-left letter reorders the word around it */
   return GetStringTypeW(CT_CTYPE1, &c, 1, &type) && (type & (C1_ALPHA | C1_DIGIT)) != 0
-    && GetStringTypeW(CT_CTYPE3, &c, 1, &mark)
-    && (mark & C3_NONSPACING) == 0           /* C3_DIACRITIC is set on a precomposed e-acute too */
     && GetStringTypeW(CT_CTYPE2, &c, 1, &dir) && dir != C2_RIGHTTOLEFT;
 }
 static CString wideToBox(wchar_t c) {
