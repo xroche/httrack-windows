@@ -416,21 +416,23 @@ void splitTokensInArray(CSimpleArray<CString> &args, const CString &str);
    -O, -F or -N is checked as a word of its own, and a quoted one is refused. */
 BOOL launchTokenRefused(const CString &field, CString *token);
 
-/* Could some word of FIELD, split as lance() splits the URL and scan-rule boxes, run a
-   command, load code or reach outside the project, as hts_words_dangerous() judges it?
-   Adds each such word, and an option's value, to *MARKED in order. A launch refuses it. */
-BOOL launchWordsDangerous(const CString &field, CSimpleArray<CString> *marked);
+/* Does hts_words_dangerous() mark a word of URLS and RULES, split and joined as lance()
+   passes the two boxes? Adds each marked word, and an option's value, to *MARKED. A launch
+   with a marked word is refused. */
+BOOL launchWordsDangerous(const CString &urls, const CString &rules,
+                          CSimpleArray<CString> *marked);
 
-/* Returns WORDS one per line as launchWordShown() shows each, at most 6 with a count of the
-   rest, so a message box keeps its OK button on screen. */
-CString launchWordsShown(const CSimpleArray<CString> &words);
+/* Joins WORDS one per line as launchWordShown() shows each. Shows at most 6 and counts the
+   rest, so the OK button stays on screen. */
+CString launchWordListShown(const CSimpleArray<CString> &words);
 
-/* Returns WORD as a message box may show it: ASCII, letters and digits as typed, any other
-   character as <U+XXXX>, and past 1000 characters cut with a count of what was left out. */
+/* Returns WORD as a message box may show it. ASCII, letters and digits stay as typed, any
+   other character becomes <U+XXXX>, and characters past 1000 are counted, not shown. A word
+   the code page cannot decode is shown byte by byte. */
 CString launchWordShown(const CString &word);
 
-/* Runs the launchTokenRefused(), launchWordsDangerous() and launchWordShown() cases against the engine, returning
-   the number of checks or 0 with *ERR naming the disagreement. For --selftest. */
+/* Runs the launch-check cases against the engine, returning the number of checks, or 0 with
+   *ERR naming the disagreement. For --selftest. */
 int launchCheckCases(CString *err);
 
 /* Split STR on its line breaks, trimming each line and dropping the empty ones.

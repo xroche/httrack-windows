@@ -427,16 +427,12 @@ BOOL Ctrans::OnWizardFinish( )
     // a project file from elsewhere can hide such a word, so never start with one
     CSimpleArray<CString> marked;
 
-    if (launchWordsDangerous(ShellOptions->url, &marked))
-      box = "Web Addresses";
-    else if (launchWordsDangerous(ShellOptions->buff_filtres, &marked))
-      box = "Scan Rules";
-    if (box != NULL) {
+    if (launchWordsDangerous(ShellOptions->url, ShellOptions->buff_filtres, &marked)) {
       CString msg;
 
-      msg.Format("The mirror was not started, because these words from the %s box could "
-                 "run a program or reach files outside the project:\n\n%s\n\nRemove them, "
-                 "then try again.", box, (LPCSTR) launchWordsShown(marked));
+      msg.Format("The mirror did not start. These words in the Web Addresses or Scan Rules "
+                 "box can run a program or use files outside the project:\n\n%s\n\n"
+                 "Remove them, then try again.", (LPCSTR) launchWordListShown(marked));
       AfxMessageBox(msg, MB_ICONSTOP);
       return 0;    // cancel
     }
