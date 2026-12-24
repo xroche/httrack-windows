@@ -183,8 +183,10 @@ CString launchWordShown(const CString &word) {
   }
   for(i = 0 ; i < n && i < 1000 ; i++) {
     const wchar_t c = wide[i];
-    /* U+3164, the Hangul filler cp949 can hold, is a letter that renders blank */
-    if (c < 0x80 ? c >= 0x20 && c < 0x7F : c != 0x3164 && wideIsLetterOrDigit(c)) {
+    /* the Hangul fillers are letters that render blank */
+    const BOOL filler = c == 0x115F || c == 0x1160 || c == 0x3164 || c == 0xFFA0;
+
+    if (c < 0x80 ? c >= 0x20 && c < 0x7F : !filler && wideIsLetterOrDigit(c)) {
       shown += wideToBox(c);
     } else {
       char hex[16];
@@ -270,6 +272,7 @@ int launchCheckCases(CString *err) {
     { "https://a.example/ -%W x.dll", "", "-%W x.dll" },
     { "https://a.example/ -F", "", "-F" },
     { "https://a.example/\t-F Mozilla", "-V calc.exe", "-V calc.exe" },
+    { "-V a.exe", "-%W x.dll", "-V a.exe -%W x.dll" },
     /* a browser login's bundle word, named after the registrable domain */
     { "https://www.example.com/a?to=https%3A%2F%2Fx&m=a@b.com#httrack-bundle=example.com",
       "", NULL },
