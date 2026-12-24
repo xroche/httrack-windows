@@ -422,8 +422,8 @@ BOOL launchTokenRefused(const CString &field, CString *token);
 BOOL launchWordsDangerous(const CString &urls, const CString &rules,
                           CSimpleArray<CString> *marked);
 
-/* Joins WORDS one per line as launchWordShown() shows each. It shows at most 6 and counts
-   the rest, so the OK button stays on screen. */
+/* Joins WORDS with a blank line between them, each as launchWordShown() shows it. It shows
+   at most 6 and counts the rest, so the OK button stays on screen. */
 CString launchWordListShown(const CSimpleArray<CString> &words);
 
 /* Returns WORD as a message box may show it. Printable ASCII, letters and digits stay, any

@@ -109,7 +109,7 @@ CString launchWordListShown(const CSimpleArray<CString> &words) {
 
   for(i = 0 ; i < words.GetSize() && i < 6 ; i++) {
     if (i > 0)
-      shown += "\r\n";
+      shown += "\r\n\r\n";               /* a word that wraps must not look like two */
     shown += launchWordShown(words[i]);
   }
   if (i < words.GetSize()) {
@@ -142,12 +142,14 @@ static int boxToWide(const char *s, int n, wchar_t *out) {
   return n > 0 ? MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, s, n, out, n) : 0;
 }
 static BOOL wideIsLetterOrDigit(wchar_t c) {
-  WORD type = 0, mark = 0;
+  WORD type = 0, mark = 0, dir = 0;
 
-  /* a combining mark prints on top of the character before it */
+  /* a combining mark prints on top of the character before it, and a right-to-left letter
+     reorders the word around it */
   return GetStringTypeW(CT_CTYPE1, &c, 1, &type) && (type & (C1_ALPHA | C1_DIGIT)) != 0
     && GetStringTypeW(CT_CTYPE3, &c, 1, &mark)
-    && (mark & (C3_NONSPACING | C3_DIACRITIC | C3_VOWELMARK)) == 0;
+    && (mark & (C3_NONSPACING | C3_DIACRITIC | C3_VOWELMARK)) == 0
+    && GetStringTypeW(CT_CTYPE2, &c, 1, &dir) && dir != C2_RIGHTTOLEFT;
 }
 static CString wideToBox(wchar_t c) {
   char buf[8];
@@ -340,7 +342,8 @@ int launchCheckCases(CString *err) {
 
     for(int i = 0 ; i < 7 ; i++)
       seven.Add(CString((char) ('a' + i), 1) + (i == 0 ? "\x01" : ""));
-    if (launchWordListShown(seven) != "a<U+0001>\r\nb\r\nc\r\nd\r\ne\r\nf\r\n(1 more not shown)") {
+    if (launchWordListShown(seven)
+        != "a<U+0001>\r\n\r\nb\r\n\r\nc\r\n\r\nd\r\n\r\ne\r\n\r\nf\r\n(1 more not shown)") {
       *err = "a list of 7 words was not cut after 6";
       return 0;
     }
