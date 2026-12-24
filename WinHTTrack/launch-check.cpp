@@ -37,6 +37,8 @@ Please visit our Website: http://www.httrack.com
 #include "httrack-library.h"         /* first, so the engine's macros win over the stubs */
 #include "mfc-test-stubs.h"          /* CString and the arrays for a harness off Windows */
 #define strdupt_utf8(s) strdupt(s)   /* the harness feeds UTF-8 already */
+#include <locale.h>
+#include <wctype.h>
 void splitTokensInArray(CSimpleArray<CString> &args, const CString &str);
 #else
 #include "stdafx.h"
@@ -94,29 +96,69 @@ BOOL launchWordDangerous(const CString &field, CString *word) {
   return dangerous;
 }
 
+/* The box holds ANSI code page bytes: decode them to UTF-16, classify a character, and
+   encode it back. The harness reads Latin-1, which is cp1252 outside 0x80-0x9F. */
+#ifdef LAUNCH_CHECK_TEST
+static int boxToWide(const char *s, int n, wchar_t *out) {
+  for(int i = 0 ; i < n ; i++)
+    out[i] = (unsigned char) s[i];
+  return n;
+}
+static BOOL wideIsLetterOrDigit(wchar_t c) {
+  static const BOOL init = setlocale(LC_CTYPE, "C.UTF-8") != NULL;
+
+  return init && iswalnum((wint_t) c) ? TRUE : FALSE;
+}
+static CString wideToBox(wchar_t c) {
+  return CString((char) c, 1);
+}
+#else
+static int boxToWide(const char *s, int n, wchar_t *out) {
+  return n > 0 ? MultiByteToWideChar(CP_ACP, 0, s, n, out, n) : 0;
+}
+static BOOL wideIsLetterOrDigit(wchar_t c) {
+  WORD type = 0;
+
+  return GetStringTypeW(CT_CTYPE1, &c, 1, &type) && (type & (C1_ALPHA | C1_DIGIT)) != 0;
+}
+static CString wideToBox(wchar_t c) {
+  char buf[8];
+  const int n = WideCharToMultiByte(CP_ACP, 0, &c, 1, buf, sizeof(buf), NULL, NULL);
+
+  return CString(buf, n > 0 ? n : 0);
+}
+#endif
+
 // see Shell.h
 CString launchWordShown(const CString &word) {
+  wchar_t *wide = (wchar_t *) calloct(word.GetLength() + 1, sizeof(wchar_t));
+  const int n = wide != NULL ? boxToWide(word, word.GetLength(), wide) : 0;
   CString shown;
   int i;
 
-  for(i = 0 ; i < word.GetLength() && shown.GetLength() < 1000 ; i++) {
-    const unsigned char c = (unsigned char) word[i];
+  if (wide == NULL)
+    return word;
+  for(i = 0 ; i < n && shown.GetLength() < 1000 ; i++) {
+    const wchar_t c = wide[i];
+    /* the Hangul fillers are letters that render blank */
+    const BOOL filler = c == 0x115F || c == 0x1160 || c == 0x3164 || c == 0xFFA0;
 
-    if (c < 0x20 || c == 0x7F) {
+    if (c < 0x80 ? c >= 0x20 && c < 0x7F : !filler && wideIsLetterOrDigit(c)) {
+      shown += wideToBox(c);
+    } else {
       char hex[16];
 
-      snprintf(hex, sizeof(hex), "<U+%04X>", c);
+      snprintf(hex, sizeof(hex), "<U+%04X>", (unsigned int) c);
       shown += hex;
-    } else {
-      shown += (char) c;
     }
   }
-  if (i < word.GetLength()) {
+  if (i < n) {
     char more[64];
 
-    snprintf(more, sizeof(more), " (%d more characters not shown)", word.GetLength() - i);
+    snprintf(more, sizeof(more), " (%d more characters not shown)", n - i);
     shown += more;
   }
+  freet(wide);
   return shown;
 }
 
@@ -239,6 +281,7 @@ int launchCheckCases(CString *err) {
     { "-V", "-V" },
     { "https://user:pw@a.example/x", "https://user:pw@a.example/x" },   /* nothing hidden */
     { "-%W\x01x\x7F", "-%W<U+0001>x<U+007F>" },
+    { "caf\xE9 \xA0\xAD", "caf\xE9 <U+00A0><U+00AD>" },      /* cp1252: no-break space, soft hyphen */
     { NULL, NULL }
   };
   /* a long word keeps its first 1000 characters */
