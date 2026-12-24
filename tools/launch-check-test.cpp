@@ -8,12 +8,14 @@
      WinHTTrack/rules-split.cpp -L<engine-build>/src/.libs -lhttrack
      -Wl,-rpath,<engine-build>/src/.libs && ./a.out */
 
+#include "httrack-library.h"
 #include "mfc-test-stubs.h"
 
 int launchCheckCases(CString *err);
 
 int main(void) {
   CString err;
+  hts_init();                    /* as InitInstance() does: a bundle name needs the suffix list */
   const int n = launchCheckCases(&err);
 
   if (n == 0) {

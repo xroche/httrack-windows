@@ -40,6 +40,7 @@ Please visit our Website: http://www.httrack.com
 #include <locale.h>
 #include <wctype.h>
 void splitTokensInArray(CSimpleArray<CString> &args, const CString &str);
+CString launchWordShown(const CString &word);
 #else
 #include "stdafx.h"
 #include "Shell.h"
@@ -67,33 +68,54 @@ BOOL launchTokenRefused(const CString &field, CString *token) {
 }
 
 // see Shell.h
-BOOL launchWordDangerous(const CString &field, CString *word) {
+BOOL launchWordsDangerous(const CString &field, CSimpleArray<CString> *marked) {
   CSimpleArray<CString> words;
   char **list;                               // freet() nulls what it frees, so not const
-  int bad = 0;
+  hts_boolean *marks;
   BOOL dangerous;
   int i;
 
   splitTokensInArray(words, field);          // the split lance() makes of the same box
   list = (char **) calloct(words.GetSize() + 1, sizeof(*list));
-  dangerous = list == NULL;
+  marks = (hts_boolean *) calloct(words.GetSize() + 1, sizeof(*marks));
+  dangerous = list == NULL || marks == NULL;
   for(i = 0 ; !dangerous && i < words.GetSize() ; i++) {
-    if ((list[i] = strdupt_utf8(words[i])) == NULL) {   // the bytes argv will carry
+    if ((list[i] = strdupt_utf8(words[i])) == NULL)   // the bytes argv will carry
       dangerous = TRUE;
-      bad = i;
-    }
   }
   if (!dangerous)
-    dangerous = hts_words_dangerous(words.GetSize(), (const char *const *) list, &bad)
+    dangerous = hts_words_dangerous(words.GetSize(), (const char *const *) list, marks)
       ? TRUE : FALSE;
+  for(i = 0 ; dangerous && i < words.GetSize() ; i++) {
+    if (marks == NULL || list == NULL || list[i] == NULL || marks[i])
+      marked->Add(words[i]);
+  }
   if (list != NULL) {
     for(i = 0 ; i < words.GetSize() ; i++)
       freet(list[i]);
     freet(list);
   }
-  if (dangerous)
-    *word = bad >= 0 && bad < words.GetSize() ? words[bad] : CString("");
+  freet(marks);
   return dangerous;
+}
+
+// see Shell.h
+CString launchWordsShown(const CSimpleArray<CString> &words) {
+  CString shown;
+  int i;
+
+  for(i = 0 ; i < words.GetSize() && i < 6 ; i++) {
+    if (i > 0)
+      shown += "\r\n";
+    shown += launchWordShown(words[i]);
+  }
+  if (i < words.GetSize()) {
+    char more[64];
+
+    snprintf(more, sizeof(more), "\r\n(%d more not shown)", words.GetSize() - i);
+    shown += more;
+  }
+  return shown;
 }
 
 /* The box holds ANSI code page bytes: decode them to UTF-16, classify a character, and
@@ -224,10 +246,10 @@ int launchCheckCases(CString *err) {
     { "https://a.example/\r\nhttps://b.example/", NULL },
     { "-*.gif\r\n+*.example.com/*\r\n-mime:application/*", NULL },
     { "-F Mozilla/5.0", NULL },                       /* a value is a word of its own */
-    { "-V calc.exe", "-V" },
-    { "https://a.example/ -%W x.dll", "-%W" },
+    { "-V calc.exe", "-V calc.exe" },
+    { "https://a.example/ -%W x.dll", "-%W x.dll" },
     { "https://a.example/ -F", "-F" },
-    { "https://a.example/\t-F Mozilla\r\n-V calc.exe", "-V" },
+    { "https://a.example/\t-F Mozilla\r\n-V calc.exe", "-V calc.exe" },
     /* the login bundle word a browser login writes, named after the registrable domain */
     { "https://www.example.com/a?to=https%3A%2F%2Fx&m=a@b.com#httrack-bundle=example.com", NULL },
     { "https://www.example.org/#httrack-bundle=example.com",
@@ -237,15 +259,17 @@ int launchCheckCases(CString *err) {
     { NULL, NULL }
   };
   for(int k = 0 ; unsafe[k].field != NULL ; k++) {
-    CString word;
-    const BOOL found = launchWordDangerous(unsafe[k].field, &word);
+    CSimpleArray<CString> marked;
+    CString words;
+    const BOOL found = launchWordsDangerous(unsafe[k].field, &marked);
 
-    if (found != (unsafe[k].unsafe != NULL)
-        || (found && word != unsafe[k].unsafe)) {
+    for(int i = 0 ; i < marked.GetSize() ; i++)
+      words += CString(i > 0 ? " " : "") + marked[i];
+    if (found != (unsafe[k].unsafe != NULL) || (found && words != unsafe[k].unsafe)) {
       char msg[1024];
 
-      snprintf(msg, sizeof(msg), "launch danger of '%s' named '%s', expected '%s'",
-               unsafe[k].field, found ? (LPCSTR) word : "(nothing)",
+      snprintf(msg, sizeof(msg), "launch danger of '%s' marked '%s', expected '%s'",
+               unsafe[k].field, found ? (LPCSTR) words : "(nothing)",
                unsafe[k].unsafe != NULL ? unsafe[k].unsafe : "(nothing)");
       *err = msg;
       return 0;
@@ -284,6 +308,18 @@ int launchCheckCases(CString *err) {
     { "caf\xE9 \xA0\xAD", "caf\xE9 <U+00A0><U+00AD>" },      /* cp1252: no-break space, soft hyphen */
     { NULL, NULL }
   };
+  /* a list keeps its first 6 words */
+  {
+    CSimpleArray<CString> seven;
+
+    for(int i = 0 ; i < 7 ; i++)
+      seven.Add(CString((char) ('a' + i), 1));
+    if (launchWordsShown(seven) != "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\n(1 more not shown)") {
+      *err = "a list of 7 words was not cut after 6";
+      return 0;
+    }
+    nchecks++;
+  }
   /* a long word keeps its first 1000 characters */
   {
     const CString got = launchWordShown(CString('a', 1003));

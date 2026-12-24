@@ -425,16 +425,18 @@ BOOL Ctrans::OnWizardFinish( )
       return 0;    // cancel
     }
     // a project file from elsewhere can hide such a word, so never start with one
-    if (launchWordDangerous(ShellOptions->url, &token))
+    CSimpleArray<CString> marked;
+
+    if (launchWordsDangerous(ShellOptions->url, &marked))
       box = "Web Addresses";
-    else if (launchWordDangerous(ShellOptions->buff_filtres, &token))
+    else if (launchWordsDangerous(ShellOptions->buff_filtres, &marked))
       box = "Scan Rules";
     if (box != NULL) {
       CString msg;
 
-      msg.Format("The mirror was not started, because this word from the %s box could "
-                 "run a program or reach files outside the project:\n\n%s\n\nRemove this "
-                 "word, then try again.", box, (LPCSTR) launchWordShown(token));
+      msg.Format("The mirror was not started, because these words from the %s box could "
+                 "run a program or reach files outside the project:\n\n%s\n\nRemove them, "
+                 "then try again.", box, (LPCSTR) launchWordsShown(marked));
       AfxMessageBox(msg, MB_ICONSTOP);
       return 0;    // cancel
     }

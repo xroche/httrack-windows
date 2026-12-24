@@ -418,14 +418,18 @@ BOOL launchTokenRefused(const CString &field, CString *token);
 
 /* Could some word of FIELD, split as lance() splits the URL and scan-rule boxes, run a
    command, load code or reach outside the project, as hts_words_dangerous() judges it?
-   Sets *WORD to the first such word and returns TRUE. A launch refuses it. */
-BOOL launchWordDangerous(const CString &field, CString *word);
+   Adds each such word, and an option's value, to *MARKED in order. A launch refuses it. */
+BOOL launchWordsDangerous(const CString &field, CSimpleArray<CString> *marked);
+
+/* Returns WORDS one per line as launchWordShown() shows each, at most 6 with a count of the
+   rest, so a message box keeps its OK button on screen. */
+CString launchWordsShown(const CSimpleArray<CString> &words);
 
 /* Returns WORD as a message box may show it: ASCII, letters and digits as typed, any other
    character as <U+XXXX>, and past 1000 characters cut with a count of what was left out. */
 CString launchWordShown(const CString &word);
 
-/* Runs the launchTokenRefused(), launchWordDangerous() and launchWordShown() cases against the engine, returning
+/* Runs the launchTokenRefused(), launchWordsDangerous() and launchWordShown() cases against the engine, returning
    the number of checks or 0 with *ERR naming the disagreement. For --selftest. */
 int launchCheckCases(CString *err);
 
