@@ -1166,8 +1166,8 @@ BOOL CWinHTTrackApp::InitInstance()
         fflush(stderr);
         ExitProcess(3);
       }
-      if (nchecks != 44) {
-        fprintf(stderr, "FATAL: launch check ran %d checks, expected 44\n", nchecks);
+      if (nchecks != 42) {
+        fprintf(stderr, "FATAL: launch check ran %d checks, expected 42\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }

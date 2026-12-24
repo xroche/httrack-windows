@@ -421,8 +421,8 @@ BOOL launchTokenRefused(const CString &field, CString *token);
    Sets *WORD to the first such word and returns TRUE. A launch refuses it. */
 BOOL launchWordDangerous(const CString &field, CString *word);
 
-/* Returns WORD as a message box may show it: a password masked, a control byte shown as
-   <U+00XX>, and the middle of a word over 80 bytes replaced by "...". */
+/* Returns WORD as a message box may show it: whole, with a control byte shown as <U+00XX>,
+   and past 1000 characters cut with a count of what was left out. */
 CString launchWordShown(const CString &word);
 
 /* Runs the launchTokenRefused(), launchWordDangerous() and launchWordShown() cases against the engine, returning

@@ -94,45 +94,13 @@ BOOL launchWordDangerous(const CString &field, CString *word) {
   return dangerous;
 }
 
-/* Index of C in W at or after FROM, or -1. */
-static int findFrom(const CString &w, char c, int from) {
-  for(int i = from < 0 ? 0 : from ; i < w.GetLength() ; i++)
-    if (w[i] == c)
-      return i;
-  return -1;
-}
-
 // see Shell.h
 CString launchWordShown(const CString &word) {
-  const int firstAt = word.Find('@');
-  const int scheme = word.Find("://");
-  const int start = word.Left(2) == "//" ? 2
-    : scheme >= 0 && (firstAt < 0 || scheme < firstAt) ? scheme + 3 : 0;
-  const int colon = findFrom(word, ':', start);
-  const int slash = findFrom(word, '/', start);
-  const int at = colon < 0 ? -1 : findFrom(word, '@', colon);
-  CString w = word;
-
-  if (at > colon && (slash < 0 || slash > colon)) {
-    const int portEnd = findFrom(word, '/', colon);
-    const int end = findFrom(word, '/', at);
-    BOOL port = portEnd >= 0 && portEnd < at && portEnd > colon + 1;   // "host:80/x@y"
-
-    for(int i = colon + 1 ; port && i < portEnd ; i++)
-      port = word[i] >= '0' && word[i] <= '9';
-    if (!port) {
-      int last = at;                         // a password may hold '@', so take the last
-
-      for(int i = at + 1 ; i < (end < 0 ? word.GetLength() : end) ; i++)
-        if (word[i] == '@')
-          last = i;
-      w = word.Left(colon + 1) + "***" + word.Mid(last);
-    }
-  }
   CString shown;
+  int i;
 
-  for(int i = 0 ; i < w.GetLength() ; i++) {
-    const unsigned char c = (unsigned char) w[i];
+  for(i = 0 ; i < word.GetLength() && shown.GetLength() < 1000 ; i++) {
+    const unsigned char c = (unsigned char) word[i];
 
     if (c < 0x20 || c == 0x7F) {
       char hex[16];
@@ -143,8 +111,12 @@ CString launchWordShown(const CString &word) {
       shown += (char) c;
     }
   }
-  if (shown.GetLength() > 80)
-    shown = shown.Left(40) + "..." + shown.Right(37);
+  if (i < word.GetLength()) {
+    char more[64];
+
+    snprintf(more, sizeof(more), " (%d more characters not shown)", word.GetLength() - i);
+    shown += more;
+  }
   return shown;
 }
 
@@ -265,14 +237,20 @@ int launchCheckCases(CString *err) {
   /* What the refusal shows of a word. */
   static const struct { const char *word; const char *shown; } shown[] = {
     { "-V", "-V" },
-    { "https://user:pw@a.example/x", "https://user:***@a.example/x" },
-    { "user:p@w@a.example/x@y", "user:***@a.example/x@y" },
-    { "a.example:80/x@y", "a.example:80/x@y" },
+    { "https://user:pw@a.example/x", "https://user:pw@a.example/x" },   /* nothing hidden */
     { "-%W\x01x\x7F", "-%W<U+0001>x<U+007F>" },
-    { "https://a.example/0123456789012345678901234567890123456789012345678901234567890123456789",
-      "https://a.example/0123456789012345678901...3456789012345678901234567890123456789" },
     { NULL, NULL }
   };
+  /* a long word keeps its first 1000 characters */
+  {
+    const CString got = launchWordShown(CString('a', 1003));
+
+    if (got != CString('a', 1000) + " (3 more characters not shown)") {
+      *err = "a word of 1003 characters was not cut after 1000";
+      return 0;
+    }
+    nchecks++;
+  }
   for(int k = 0 ; shown[k].word != NULL ; k++) {
     const CString got = launchWordShown(shown[k].word);
 
