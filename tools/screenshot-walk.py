@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -40,6 +41,8 @@ PROJECT = "Demo Project"
 # Opened and left first, so PROJECT must not inherit it.
 SEED, SEED_URL, SEED_SOCKETS = "Seed Project", "http://seed.invalid/", "3"
 SEED_LIST, SEED_ACTION, SEED_CATEGORY = r"C:\seed-urls.txt", 2, "Seeds"
+# Under AppData, which is hidden, so the tree pane never shows the seed.
+SEED_PATH = os.path.join(tempfile.gettempdir(), "whtt-seed")
 NEEDED = ("IDC_lang", "IDC_SIGSTATUS", "IDC_STATIC_welcome", "IDC_projname", "IDC_projpath",
           "IDC_projcateg",
           "IDC_URL", "IDC_filelist", "IDC_todo", "ID_setopt", "IDC_select_start",
@@ -530,10 +533,7 @@ def run(pid, ids, shots, url, base_path, language):
     click(find(main, control_id=ID_WIZNEXT))
 
     pane(main, ids["IDC_projname"], "the project pane")
-    leave_seed_project(main, ids, base_path + "-seed")
-    # The tree pane reloads a folder that changes, so the seed drops out before the shot.
-    shutil.rmtree(base_path + "-seed")
-    time.sleep(3)
+    leave_seed_project(main, ids, SEED_PATH)
     set_text(find(main, control_id=ids["IDC_projname"]), PROJECT)
     set_text(find(main, control_id=ids["IDC_projpath"]), base_path)
     shots.take(main, "02_project_name")
@@ -612,7 +612,7 @@ def main():
     # An existing mirror finishes from cache in no time, which turns the progress shot
     # into a second copy of the finished screen.
     shutil.rmtree(args.base_path, ignore_errors=True)
-    shutil.rmtree(args.base_path + "-seed", ignore_errors=True)
+    shutil.rmtree(SEED_PATH, ignore_errors=True)
     _, site_url = serve(args.site_host, args.site_port)
 
     shots = Shots(args.out)
