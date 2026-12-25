@@ -453,9 +453,10 @@ jobs:
         run: |
           $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=certum-sign test' -CertStoreLocation Cert:\CurrentUser\My
           $list = @()
-          foreach ($n in 'sign-me.exe', 'sign-me-too.exe') {
-            $f = Join-Path $env:RUNNER_TEMP $n
-            Copy-Item "$env:SystemRoot\System32\whoami.exe" $f
+          # Built here: a Windows file would still report its catalog signature.
+          foreach ($n in 'SignMe', 'SignMeToo') {
+            $f = Join-Path $env:RUNNER_TEMP "$n.dll"
+            Add-Type -TypeDefinition "public class $n {}" -OutputAssembly $f
             $list += $f
           }
           "thumbprint=$($c.Thumbprint)" | Out-File -Append $env:GITHUB_OUTPUT
