@@ -3022,14 +3022,18 @@ BOOL CWinHTTrackApp::InitInstance()
             && WhttEndPanelFor(HTTRACK_NO_THREAD, HTS_TRUE) == WHTT_END_ERROR,
             "a finished, stopped or failed mirror got the wrong end panel");
       {
-        char t[3][16];
+        char t[5][16];
 
-        strcpybuff(t[0], "x");
+        for(int k = 0 ; k < 5 ; k++)
+          strcpybuff(t[k], "x");
         WhttEndTitleFor(WHTT_END_FINISHED, "Done\nmore", t[0], sizeof(t[0]));
         WhttEndTitleFor(WHTT_END_ERROR, "Failed\nmore", t[1], sizeof(t[1]));
         WhttEndTitleFor(WHTT_END_NO_RESULT, "No result\r\nmore", t[2], sizeof(t[2]));
-        check(t[0][0] == '\0' && strcmp(t[1], "Failed") == 0 && strcmp(t[2], "No result") == 0,
-              "a failed mirror was not titled by its own end message");
+        WhttEndTitleFor(WHTT_END_STOPPED, "Stopped\nmore", t[3], sizeof(t[3]));
+        WhttEndTitleFor(WHTT_END_FINISHED, "Done", t[4], 0);
+        check(t[0][0] == '\0' && strcmp(t[1], "Failed") == 0 && strcmp(t[2], "No result") == 0
+              && strcmp(t[3], "Stopped") == 0 && strcmp(t[4], "x") == 0,
+              "a failed or stopped mirror was not titled by its own end message");
       }
 
       for(int k = 0 ; k < n ; k++) {
