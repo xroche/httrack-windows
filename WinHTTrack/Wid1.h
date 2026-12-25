@@ -102,6 +102,8 @@ protected:
   void AfterInitDialog( );
   void AfterChangepathlog();
   int load_after_changes;
+  /* Did the options in memory come from a project's winprofile.ini? */
+  BOOL options_from_project;
   const char* GetTip(int id);
   void AddText(CString add_st);
 	CWndLayout m_layout;

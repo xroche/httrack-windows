@@ -35,6 +35,8 @@ CWP_SKIPINVISIBLE = 0x0001
 TCM_GETITEMCOUNT = 0x1304
 
 PROJECT = "Demo Project"
+# A project the walk opens and leaves before typing PROJECT, which must not inherit it.
+SEED, SEED_URL, SEED_SOCKETS = "Seed Project", "http://seed.invalid/", "3"
 NEEDED = ("IDC_lang", "IDC_SIGSTATUS", "IDC_STATIC_welcome", "IDC_projname", "IDC_projpath",
           "IDC_URL", "ID_setopt", "IDC_select_start", "IDC_inforun", "IDC_infoend", "IDC_i6",
           "IDC_connexion", "IDC_maxrate", "IDC_acceptopt", "IDC_accept_default",
@@ -408,6 +410,24 @@ def insert_url_box(main, pid, ids, shots):
     wait(lambda: box not in top_level_windows(pid), "the Insert URL box to close", 15)
 
 
+def leave_seed_project(main, ids, seed_path):
+    """Open a saved project, then go back to the project page to start a new one."""
+    cache = os.path.join(seed_path, SEED, "hts-cache")
+    os.makedirs(cache, exist_ok=True)
+    with open(os.path.join(cache, "winprofile.ini"), "w", newline="\r\n") as f:
+        f.write(f"CurrentUrl={SEED_URL}\nSockets={SEED_SOCKETS}\n")
+    set_text(find(main, control_id=ids["IDC_projname"]), SEED)
+    set_text(find(main, control_id=ids["IDC_projpath"]), seed_path)
+    click(find(main, control_id=ID_WIZNEXT))
+    pane(main, ids["IDC_URL"], "the seed project's URL pane")
+    got = win32gui.GetWindowText(find(main, control_id=ids["IDC_URL"])).strip()
+    if got != SEED_URL:
+        raise RuntimeError(f"the seed project did not load (URL box {got!r}), "
+                           "so the new project's check would prove nothing")
+    click(find(main, control_id=ID_WIZBACK))
+    pane(main, ids["IDC_projname"], "the project pane again")
+
+
 def options(main, pid, ids, shots, connections=8, rate=2_000_000):
     """The eleven option tabs, switched through the sheet rather than by clicking the tab
     control, so a two-row tab layout cannot put a tab under the mouse of another."""
@@ -444,7 +464,10 @@ def options(main, pid, ids, shots, connections=8, rate=2_000_000):
             raise RuntimeError(f"no options page owns {control} to set the mirror up on")
         win32gui.SendMessage(sheet, PSM_SETCURSEL, owns[control], 0)
         time.sleep(0.6)
-        set_text(find(sheet, control_id=ids[control]), str(value))
+        box = find(sheet, control_id=ids[control])
+        if control == "IDC_connexion" and win32gui.GetWindowText(box) == SEED_SOCKETS:
+            raise RuntimeError("the new project kept the seed project's connection count")
+        set_text(box, str(value))
     close_options(sheet, pid, IDOK)
     print(f"  {connections} connections, {rate} B/s")
     reopen_options(main, pid, ids)
@@ -481,12 +504,16 @@ def run(pid, ids, shots, url, base_path, language):
     click(find(main, control_id=ID_WIZNEXT))
 
     pane(main, ids["IDC_projname"], "the project pane")
+    leave_seed_project(main, ids, base_path + "-seed")
     set_text(find(main, control_id=ids["IDC_projname"]), PROJECT)
     set_text(find(main, control_id=ids["IDC_projpath"]), base_path)
     shots.take(main, "02_project_name")
     click(find(main, control_id=ID_WIZNEXT))
 
     pane(main, ids["IDC_URL"], "the URL pane")
+    kept = win32gui.GetWindowText(find(main, control_id=ids["IDC_URL"])).strip()
+    if kept:
+        raise RuntimeError(f"the new project kept the seed project's URL {kept!r}")
     set_text(find(main, control_id=ids["IDC_URL"]), url)
     browser_login_button(main, ids)
     shots.take(main, "03_project_setup")
@@ -551,6 +578,7 @@ def main():
     # An existing mirror finishes from cache in no time, which turns the progress shot
     # into a second copy of the finished screen.
     shutil.rmtree(args.base_path, ignore_errors=True)
+    shutil.rmtree(args.base_path + "-seed", ignore_errors=True)
     _, site_url = serve(args.site_host, args.site_port)
 
     shots = Shots(args.out)
