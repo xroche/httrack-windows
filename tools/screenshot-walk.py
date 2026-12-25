@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,7 +24,7 @@ from pywinauto.controls.common_controls import TabControlWrapper
 from pywinauto.controls.win32_controls import ComboBoxWrapper
 
 from wincapture import (Timeout, capture, checked, click, content_rect, controls, find,
-                        grab, nonblack, set_text, slug, top_level_windows, wait,
+                        get_text, grab, nonblack, set_text, slug, top_level_windows, wait,
                         window_titled)
 
 # MFC's wizard buttons and the property-sheet page selector are standard.
@@ -31,12 +32,21 @@ ID_WIZBACK, ID_WIZNEXT, ID_WIZFINISH = 0x3023, 0x3024, 0x3025
 IDOK, IDCANCEL = 1, 2
 PSM_SETCURSEL = 0x0465
 CB_GETCOUNT = 0x0146
+CB_GETCURSEL = 0x0147
+CBN_EDITCHANGE, WM_COMMAND = 5, 0x0111
 CWP_SKIPINVISIBLE = 0x0001
 TCM_GETITEMCOUNT = 0x1304
 
 PROJECT = "Demo Project"
+# Opened and left first, so PROJECT must not inherit it.
+SEED, SEED_URL, SEED_SOCKETS = "Seed Project", "http://seed.invalid/", "3"
+SEED_LIST, SEED_ACTION, SEED_CATEGORY = r"C:\seed-urls.txt", 2, "Seeds"
+# Under AppData, which is hidden, so the tree pane never shows the seed.
+SEED_PATH = os.path.join(tempfile.gettempdir(), "whtt-seed")
 NEEDED = ("IDC_lang", "IDC_SIGSTATUS", "IDC_STATIC_welcome", "IDC_projname", "IDC_projpath",
-          "IDC_URL", "ID_setopt", "IDC_select_start", "IDC_inforun", "IDC_infoend", "IDC_i6",
+          "IDC_projcateg",
+          "IDC_URL", "IDC_filelist", "IDC_todo", "ID_setopt", "IDC_select_start",
+          "IDC_inforun", "IDC_infoend", "IDC_i6",
           "IDC_connexion", "IDC_maxrate", "IDC_acceptopt", "IDC_accept_default",
           "IDC_accept_embed", "IDC_login2", "IDC_urladr", "IDC_browserlogin")
 
@@ -408,6 +418,45 @@ def insert_url_box(main, pid, ids, shots):
     wait(lambda: box not in top_level_windows(pid), "the Insert URL box to close", 15)
 
 
+def category(main, ids):
+    return get_text(find(main, control_id=ids["IDC_projcateg"]))
+
+
+def url_page(main, ids):
+    """The URL box, the URL-list file and the action, as the URL page shows them."""
+    action = win32gui.SendMessage(find(main, control_id=ids["IDC_todo"]), CB_GETCURSEL, 0, 0)
+    return (get_text(find(main, control_id=ids["IDC_URL"])).strip(),
+            get_text(find(main, control_id=ids["IDC_filelist"])), action)
+
+
+def leave_seed_project(main, ids, seed_path):
+    """Open a saved project, then go back to the project page to start a new one."""
+    cache = os.path.join(seed_path, SEED, "hts-cache")
+    os.makedirs(cache, exist_ok=True)
+    with open(os.path.join(cache, "winprofile.ini"), "w", newline="\r\n") as f:
+        f.write(f"CurrentUrl={SEED_URL}\nCurrentURLList={SEED_LIST}\n"
+                f"CurrentAction={SEED_ACTION}\nSockets={SEED_SOCKETS}\n"
+                f"Category={SEED_CATEGORY}\n")
+    set_text(find(main, control_id=ids["IDC_projname"]), SEED)
+    set_text(find(main, control_id=ids["IDC_projpath"]), seed_path)
+    if category(main, ids) != SEED_CATEGORY:
+        raise RuntimeError(f"the seed project's category did not load: {category(main, ids)!r}")
+    click(find(main, control_id=ID_WIZNEXT))
+    pane(main, ids["IDC_URL"], "the seed project's URL pane")
+    got = url_page(main, ids)
+    if got != (SEED_URL, SEED_LIST, SEED_ACTION):
+        raise RuntimeError(f"the seed project did not load: {got!r}")
+    click(find(main, control_id=ID_WIZBACK))
+    pane(main, ids["IDC_projname"], "the project pane again")
+    # Typed, not set: a path change empties the category box whatever the fix does.
+    name = find(main, control_id=ids["IDC_projname"])
+    set_text(name, "Other Project")
+    win32gui.SendMessage(win32gui.GetParent(name), WM_COMMAND,
+                         (CBN_EDITCHANGE << 16) | ids["IDC_projname"], name)
+    if category(main, ids):
+        raise RuntimeError(f"a new project kept the seed's category {category(main, ids)!r}")
+
+
 def options(main, pid, ids, shots, connections=8, rate=2_000_000):
     """The eleven option tabs, switched through the sheet rather than by clicking the tab
     control, so a two-row tab layout cannot put a tab under the mouse of another."""
@@ -444,7 +493,10 @@ def options(main, pid, ids, shots, connections=8, rate=2_000_000):
             raise RuntimeError(f"no options page owns {control} to set the mirror up on")
         win32gui.SendMessage(sheet, PSM_SETCURSEL, owns[control], 0)
         time.sleep(0.6)
-        set_text(find(sheet, control_id=ids[control]), str(value))
+        box = find(sheet, control_id=ids[control])
+        if control == "IDC_connexion" and get_text(box) == SEED_SOCKETS:
+            raise RuntimeError("the new project kept the seed project's connection count")
+        set_text(box, str(value))
     close_options(sheet, pid, IDOK)
     print(f"  {connections} connections, {rate} B/s")
     reopen_options(main, pid, ids)
@@ -481,12 +533,21 @@ def run(pid, ids, shots, url, base_path, language):
     click(find(main, control_id=ID_WIZNEXT))
 
     pane(main, ids["IDC_projname"], "the project pane")
+    leave_seed_project(main, ids, SEED_PATH)
     set_text(find(main, control_id=ids["IDC_projname"]), PROJECT)
     set_text(find(main, control_id=ids["IDC_projpath"]), base_path)
     shots.take(main, "02_project_name")
     click(find(main, control_id=ID_WIZNEXT))
 
     pane(main, ids["IDC_URL"], "the URL pane")
+    kept = url_page(main, ids)
+    if kept != ("", "", 0):
+        cache = os.path.join(base_path, PROJECT, "hts-cache")
+        found = {n: open(os.path.join(cache, n), errors="replace").read()[:400]
+                 for n in (os.listdir(cache) if os.path.isdir(cache) else [])
+                 if n.endswith(".ini")}
+        raise RuntimeError(f"the new project kept the seed project's URL page: {kept!r}"
+                           f" (its hts-cache holds {found!r})")
     set_text(find(main, control_id=ids["IDC_URL"]), url)
     browser_login_button(main, ids)
     shots.take(main, "03_project_setup")
@@ -551,6 +612,7 @@ def main():
     # An existing mirror finishes from cache in no time, which turns the progress shot
     # into a second copy of the finished screen.
     shutil.rmtree(args.base_path, ignore_errors=True)
+    shutil.rmtree(SEED_PATH, ignore_errors=True)
     _, site_url = serve(args.site_host, args.site_port)
 
     shots = Shots(args.out)

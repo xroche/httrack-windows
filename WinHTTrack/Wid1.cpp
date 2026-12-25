@@ -107,6 +107,7 @@ Wid1::Wid1()
 {
   dialog1=this;    /* NOTER REFERENCE */
   cancel=0;
+  options_from_project=url_page_from_project=FALSE;
 	//{{AFX_DATA_INIT(Wid1)
 	m_C1 = -1;
 	m_urls = _T("");
@@ -474,6 +475,20 @@ void Wid1::AfterChangepathlog()
 	char catbuff[CATBUFF_SIZE];
 
   strcpybuff(tempo,dialog0->GetPath());
+  /* A new project starts from the default options and an empty URL page. */
+  /* fsize() returns size_t here, so a missing file reads as (size_t) -1: test fexist() first. */
+  if (url_page_from_project
+      && !(fexist(fconcat(catbuff,sizeof(catbuff),tempo,"hts-cache/winprofile.ini"))
+           && fsize(fconcat(catbuff,sizeof(catbuff),tempo,"hts-cache/winprofile.ini")) > 0)) {
+    if (options_from_project)
+      Read_profile("",0);
+    m_urls = m_filelist = "";
+    SetDlgItemTextCP(this, IDC_URL, "");
+    SetDlgItemTextCP(this, IDC_filelist, "");
+    m_todo = 0;
+    m_ctl_todo.SetCurSel(0);
+    options_from_project = url_page_from_project = FALSE;
+  }
   {
     if (fexist(fconcat(catbuff,sizeof(catbuff),tempo,"hts-cache/winprofile.ini"))) {    // un cache est présent
       if (fsize(fconcat(catbuff,sizeof(catbuff),tempo,"hts-cache/winprofile.ini"))>0) {   // taille log contrôle>0
@@ -482,6 +497,7 @@ void Wid1::AfterChangepathlog()
           if (tempo[i]=='/')
             tempo[i]='\\';
           Read_profile(fconcat(catbuff,sizeof(catbuff),tempo,"hts-cache\\winprofile.ini"),0);
+          options_from_project = url_page_from_project = TRUE;
 
           // peut on modifier?
           int pos=m_ctl_todo.GetCurSel();
@@ -751,9 +767,10 @@ void Wid1::OnLoadprofile() {
     CString st=dial->GetPathName();
     char s[256];
     strcpybuff(s,st);
-    if (fexist(s))
+    if (fexist(s)) {
       Read_profile(st,1);
-    else
+      options_from_project = FALSE;   // the user chose these
+    } else
       AfxMessageBox(LANG(LANG_G26 /*"File not found!","Fichier introuvable!"*/));
   }
   delete dial;
@@ -773,6 +790,7 @@ void Wid1::OnSaveprofile() {
 void Wid1::OnLoaddefault() {
   if (AfxMessageBox(LANG(LANG_G27),MB_OKCANCEL)==IDOK) {
     Read_profile("",0);
+    options_from_project = FALSE;
   }
 }
 
@@ -786,6 +804,7 @@ void Wid1::OnResetdefault() {
   if (AfxMessageBox(LANG(LANG_G29),MB_OKCANCEL)==IDOK) {
     Read_profile("<null>",0);    // charger default
     Write_profile("",0);         // et sauver
+    options_from_project = FALSE;
   }
 }
 

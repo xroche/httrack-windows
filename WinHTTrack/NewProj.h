@@ -76,6 +76,8 @@ public:
 // Implementation
 protected:
   BOOL can_click_next;
+  /* Does the category box hold a saved project's category rather than the user's? */
+  BOOL categ_from_project;
   const char* GetTip(int id);
   void OnHelpInfo2();
   void Changeprojname(CString stl);

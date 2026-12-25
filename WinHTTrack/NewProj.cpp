@@ -87,6 +87,7 @@ CNewProj::CNewProj()
 {
   dialog0=this;    /* NOTER REFERENCE */
   can_click_next=TRUE;
+  categ_from_project=FALSE;
 	//{{AFX_DATA_INIT(CNewProj)
 	m_projname = _T("");
 	m_projpath = _T("");
@@ -488,11 +489,16 @@ void CNewProj::Changeprojname(CString stl) {
         //
         SetDlgItemTextCP(this, IDC_STATIC_comments, st);
         SetDlgItemTextCP(this, IDC_projcateg, st2);
+        categ_from_project=TRUE;
         // Static
         SetDlgItemTextCP(this, IDC_STATIC_projname,LANG(LANG_S11b));
       } else {
         SetDlgItemTextCP(this, IDC_STATIC_comments,LANG(LANG_S31));
         SetDlgItemTextCP(this, IDC_STATIC_projname,LANG(LANG_S11));
+        if (categ_from_project) {    // a new project has no category yet
+          SetDlgItemTextCP(this, IDC_projcateg, "");
+          categ_from_project=FALSE;
+        }
       }
       //m_ctl_idok.ModifyStyle(WS_DISABLED,0);
       //if (!can_click_next)

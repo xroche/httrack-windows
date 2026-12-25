@@ -12,6 +12,7 @@ from PIL import Image
 user32 = ctypes.windll.user32
 PW_RENDERFULLCONTENT = 2
 WM_SETTEXT = 0x000C
+WM_GETTEXT, WM_GETTEXTLENGTH = 0x000D, 0x000E
 BM_CLICK = 0x00F5
 BM_GETCHECK = 0x00F0
 
@@ -91,6 +92,15 @@ def click(hwnd):
 
 def set_text(hwnd, text):
     win32gui.SendMessage(hwnd, WM_SETTEXT, 0, text)
+
+
+def get_text(hwnd):
+    """An edit's or combo's text. GetWindowText reads no control of another process."""
+    handle = ctypes.c_void_p(hwnd)
+    n = user32.SendMessageW(handle, WM_GETTEXTLENGTH, 0, 0)
+    buf = ctypes.create_unicode_buffer(n + 1)
+    user32.SendMessageW(handle, WM_GETTEXT, n + 1, buf)
+    return buf.value
 
 
 def grab(hwnd):
