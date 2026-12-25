@@ -23,7 +23,7 @@ from pywinauto.controls.common_controls import TabControlWrapper
 from pywinauto.controls.win32_controls import ComboBoxWrapper
 
 from wincapture import (Timeout, capture, checked, click, content_rect, controls, find,
-                        grab, nonblack, set_text, slug, top_level_windows, wait,
+                        get_text, grab, nonblack, set_text, slug, top_level_windows, wait,
                         window_titled)
 
 # MFC's wizard buttons and the property-sheet page selector are standard.
@@ -415,14 +415,14 @@ def insert_url_box(main, pid, ids, shots):
 
 
 def category(main, ids):
-    return win32gui.GetWindowText(find(main, control_id=ids["IDC_projcateg"]))
+    return get_text(find(main, control_id=ids["IDC_projcateg"]))
 
 
 def url_page(main, ids):
     """The URL box, the URL-list file and the action, as the URL page shows them."""
     action = win32gui.SendMessage(find(main, control_id=ids["IDC_todo"]), CB_GETCURSEL, 0, 0)
-    return (win32gui.GetWindowText(find(main, control_id=ids["IDC_URL"])).strip(),
-            win32gui.GetWindowText(find(main, control_id=ids["IDC_filelist"])), action)
+    return (get_text(find(main, control_id=ids["IDC_URL"])).strip(),
+            get_text(find(main, control_id=ids["IDC_filelist"])), action)
 
 
 def leave_seed_project(main, ids, seed_path):
@@ -483,7 +483,7 @@ def options(main, pid, ids, shots, connections=8, rate=2_000_000):
         win32gui.SendMessage(sheet, PSM_SETCURSEL, owns[control], 0)
         time.sleep(0.6)
         box = find(sheet, control_id=ids[control])
-        if control == "IDC_connexion" and win32gui.GetWindowText(box) == SEED_SOCKETS:
+        if control == "IDC_connexion" and get_text(box) == SEED_SOCKETS:
             raise RuntimeError("the new project kept the seed project's connection count")
         set_text(box, str(value))
     close_options(sheet, pid, IDOK)
