@@ -32,6 +32,7 @@ IDOK, IDCANCEL = 1, 2
 PSM_SETCURSEL = 0x0465
 CB_GETCOUNT = 0x0146
 CB_GETCURSEL = 0x0147
+CBN_EDITCHANGE, WM_COMMAND = 5, 0x0111
 CWP_SKIPINVISIBLE = 0x0001
 TCM_GETITEMCOUNT = 0x1304
 
@@ -444,6 +445,13 @@ def leave_seed_project(main, ids, seed_path):
         raise RuntimeError(f"the seed project did not load: {got!r}")
     click(find(main, control_id=ID_WIZBACK))
     pane(main, ids["IDC_projname"], "the project pane again")
+    # Typed, not set: a path change empties the category box whatever the fix does.
+    name = find(main, control_id=ids["IDC_projname"])
+    set_text(name, "Other Project")
+    win32gui.SendMessage(win32gui.GetParent(name), WM_COMMAND,
+                         (CBN_EDITCHANGE << 16) | ids["IDC_projname"], name)
+    if category(main, ids):
+        raise RuntimeError(f"a new project kept the seed's category {category(main, ids)!r}")
 
 
 def options(main, pid, ids, shots, connections=8, rate=2_000_000):
@@ -525,8 +533,6 @@ def run(pid, ids, shots, url, base_path, language):
     leave_seed_project(main, ids, base_path + "-seed")
     set_text(find(main, control_id=ids["IDC_projname"]), PROJECT)
     set_text(find(main, control_id=ids["IDC_projpath"]), base_path)
-    if category(main, ids):
-        raise RuntimeError(f"the new project kept the seed's category {category(main, ids)!r}")
     shots.take(main, "02_project_name")
     click(find(main, control_id=ID_WIZNEXT))
 
