@@ -476,8 +476,10 @@ void Wid1::AfterChangepathlog()
 
   strcpybuff(tempo,dialog0->GetPath());
   /* A new project starts from the default options and an empty URL page. */
+  /* fsize() returns size_t here, so a missing file reads as (size_t) -1: test fexist() first. */
   if (url_page_from_project
-      && fsize(fconcat(catbuff,sizeof(catbuff),tempo,"hts-cache/winprofile.ini")) <= 0) {
+      && !(fexist(fconcat(catbuff,sizeof(catbuff),tempo,"hts-cache/winprofile.ini"))
+           && fsize(fconcat(catbuff,sizeof(catbuff),tempo,"hts-cache/winprofile.ini")) > 0)) {
     if (options_from_project)
       Read_profile("",0);
     m_urls = m_filelist = "";
