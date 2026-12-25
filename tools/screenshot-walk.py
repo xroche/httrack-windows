@@ -539,7 +539,12 @@ def run(pid, ids, shots, url, base_path, language):
     pane(main, ids["IDC_URL"], "the URL pane")
     kept = url_page(main, ids)
     if kept != ("", "", 0):
-        raise RuntimeError(f"the new project kept the seed project's URL page: {kept!r}")
+        cache = os.path.join(base_path, PROJECT, "hts-cache")
+        found = {n: open(os.path.join(cache, n), errors="replace").read()[:400]
+                 for n in (os.listdir(cache) if os.path.isdir(cache) else [])
+                 if n.endswith(".ini")}
+        raise RuntimeError(f"the new project kept the seed project's URL page: {kept!r}"
+                           f" (its hts-cache holds {found!r})")
     set_text(find(main, control_id=ids["IDC_URL"]), url)
     browser_login_button(main, ids)
     shots.take(main, "03_project_setup")
