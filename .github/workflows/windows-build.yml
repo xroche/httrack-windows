@@ -420,9 +420,12 @@ jobs:
         with:
           path: httrack-windows
 
-      - name: Open the SimplySign login window, without credentials
+      # Dummy values: the login script must clear them before SimplySign starts.
+      - name: Open the SimplySign login window, typing nothing
         uses: ./httrack-windows/.github/actions/certum-login
         with:
+          email: probe@example.invalid
+          otp-uri: otpauth://totp/probe?secret=JBSWY3DPEHPK3PXP
           thumbprint: none
           probe-only: 'true'
 

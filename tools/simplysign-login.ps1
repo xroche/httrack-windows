@@ -28,6 +28,9 @@ if (-not $ProbeOnly) {
 $email = $env:CERTUM_EMAIL
 $otpUri = $env:CERTUM_OTP_URI
 Remove-Item Env:CERTUM_EMAIL, Env:CERTUM_OTP_URI -ErrorAction SilentlyContinue
+foreach ($v in Get-ChildItem Env:) {
+    if ($v.Value -and ($v.Value -eq $email -or $v.Value -eq $otpUri)) { throw "$($v.Name) still holds a credential" }
+}
 
 function ConvertFrom-Base32([string]$s) {
     $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
