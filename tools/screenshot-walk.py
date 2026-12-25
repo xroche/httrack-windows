@@ -531,6 +531,9 @@ def run(pid, ids, shots, url, base_path, language):
 
     pane(main, ids["IDC_projname"], "the project pane")
     leave_seed_project(main, ids, base_path + "-seed")
+    # The tree pane reloads a folder that changes, so the seed drops out before the shot.
+    shutil.rmtree(base_path + "-seed")
+    time.sleep(3)
     set_text(find(main, control_id=ids["IDC_projname"]), PROJECT)
     set_text(find(main, control_id=ids["IDC_projpath"]), base_path)
     shots.take(main, "02_project_name")
