@@ -429,6 +429,23 @@ jobs:
           thumbprint: none
           probe-only: 'true'
 
+      # Control: a copy of the credential under another name must stop the login.
+      - name: A leaked copy stops the login script
+        shell: pwsh
+        env:
+          CERTUM_EMAIL: probe@example.invalid
+          CERTUM_OTP_URI: otpauth://totp/probe?secret=JBSWY3DPEHPK3PXP
+          SOME_COPY: probe@example.invalid
+        run: |
+          try {
+            ./httrack-windows/tools/simplysign-login.ps1 -Exe nothing.exe -Thumbprint none -ProbeOnly
+          } catch {
+            if ("$_" -notmatch '^SOME_COPY still holds a credential') { throw "wrong failure: $_" }
+            Write-Host "OK: $_"
+            exit 0
+          }
+          throw 'the login script ran with a copy of the credential in its environment'
+
       # Two files, written the way the sign job lists its binaries.
       - name: Make a throwaway code-signing certificate and files to sign
         id: cert
