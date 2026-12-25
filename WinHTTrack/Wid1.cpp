@@ -475,10 +475,10 @@ void Wid1::AfterChangepathlog()
 	char catbuff[CATBUFF_SIZE];
 
   strcpybuff(tempo,dialog0->GetPath());
-  /* A new project starts from the default options, not from the project loaded before it. */
+  /* A new project starts from the default options. */
   if (options_from_project
       && fsize(fconcat(catbuff,sizeof(catbuff),tempo,"hts-cache/winprofile.ini")) <= 0) {
-    const CString categ = dialog0->m_projcateg;   // typed for this project
+    const CString categ = dialog0->m_projcateg;
 
     Read_profile("",0);
     dialog0->m_projcateg = categ;
@@ -767,9 +767,10 @@ void Wid1::OnLoadprofile() {
     CString st=dial->GetPathName();
     char s[256];
     strcpybuff(s,st);
-    if (fexist(s))
+    if (fexist(s)) {
       Read_profile(st,1);
-    else
+      options_from_project = FALSE;   // the user chose these
+    } else
       AfxMessageBox(LANG(LANG_G26 /*"File not found!","Fichier introuvable!"*/));
   }
   delete dial;
@@ -789,6 +790,7 @@ void Wid1::OnSaveprofile() {
 void Wid1::OnLoaddefault() {
   if (AfxMessageBox(LANG(LANG_G27),MB_OKCANCEL)==IDOK) {
     Read_profile("",0);
+    options_from_project = FALSE;
   }
 }
 
@@ -802,6 +804,7 @@ void Wid1::OnResetdefault() {
   if (AfxMessageBox(LANG(LANG_G29),MB_OKCANCEL)==IDOK) {
     Read_profile("<null>",0);    // charger default
     Write_profile("",0);         // et sauver
+    options_from_project = FALSE;
   }
 }
 
