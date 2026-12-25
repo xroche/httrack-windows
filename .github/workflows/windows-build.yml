@@ -426,21 +426,41 @@ jobs:
           thumbprint: none
           probe-only: 'true'
 
-      - name: Make a throwaway code-signing certificate and a file to sign
+      # Two files, written the way the sign job lists its binaries.
+      - name: Make a throwaway code-signing certificate and files to sign
         id: cert
         shell: pwsh
         run: |
           $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=certum-sign test' -CertStoreLocation Cert:\CurrentUser\My
-          $f = Join-Path $env:RUNNER_TEMP 'sign-me.exe'
-          Copy-Item "$env:SystemRoot\System32\whoami.exe" $f
+          $list = @()
+          foreach ($n in 'sign-me.exe', 'sign-me-too.exe') {
+            $f = Join-Path $env:RUNNER_TEMP $n
+            Copy-Item "$env:SystemRoot\System32\whoami.exe" $f
+            $list += $f
+          }
           "thumbprint=$($c.Thumbprint)" | Out-File -Append $env:GITHUB_OUTPUT
-          "file=$f" | Out-File -Append $env:GITHUB_OUTPUT
+          "files<<EOF_PES" | Out-File -Append $env:GITHUB_OUTPUT
+          $list | Out-File -Append $env:GITHUB_OUTPUT
+          'EOF_PES' | Out-File -Append $env:GITHUB_OUTPUT
 
-      - name: Sign it with the shared action
+      - name: Sign them with the shared action
         uses: ./httrack-windows/.github/actions/certum-sign
         with:
-          files: ${{ steps.cert.outputs.file }}
+          files: ${{ steps.cert.outputs.files }}
           thumbprint: ${{ steps.cert.outputs.thumbprint }}
+
+      - name: Both files carry the throwaway certificate
+        shell: pwsh
+        env:
+          FILES: ${{ steps.cert.outputs.files }}
+          THUMBPRINT: ${{ steps.cert.outputs.thumbprint }}
+        run: |
+          $files = @($env:FILES -split '\r?\n' | Where-Object { $_.Trim() })
+          if ($files.Count -ne 2) { throw "the list came through with $($files.Count) entries, not 2" }
+          foreach ($f in $files) {
+            $t = (Get-AuthenticodeSignature -LiteralPath $f.Trim()).SignerCertificate.Thumbprint
+            if ($t -ne $env:THUMBPRINT) { throw "$f is signed by '$t'" }
+          }
 
       # Control: the action must refuse a file it did not sign with this certificate.
       - name: A wrong thumbprint fails the action
@@ -448,7 +468,7 @@ jobs:
         continue-on-error: true
         uses: ./httrack-windows/.github/actions/certum-sign
         with:
-          files: ${{ steps.cert.outputs.file }}
+          files: ${{ steps.cert.outputs.files }}
           thumbprint: 0000000000000000000000000000000000000000
 
       - name: Check the control failed
