@@ -1,0 +1,41 @@
+# Shared with other front-ends, which call it by commit SHA from their own sign job.
+name: Sign files with the Certum key
+description: Sign and timestamp a list of files with signtool, then check each carries the expected certificate and an RFC 3161 timestamp. Run certum-login first.
+
+inputs:
+  files:
+    description: The files to sign, one full path per line.
+    required: true
+  thumbprint:
+    description: SHA-1 thumbprint of the certificate to sign with.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Sign
+      shell: pwsh
+      env:
+        FILES: ${{ inputs.files }}
+        THUMBPRINT: ${{ inputs.thumbprint }}
+      run: |
+        $files = @($env:FILES -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        # A loop that runs zero times signs nothing and still exits 0.
+        if (-not $files.Count) { throw 'no files to sign' }
+        foreach ($f in $files) {
+          if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "no such file: $f" }
+          # Every file is a fresh call to the timestamp server; one hiccup should
+          # not cost a release.
+          for ($try = 1; ; $try++) {
+            signtool sign /sha1 $env:THUMBPRINT /fd sha256 /tr http://time.certum.pl /td sha256 $f
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($try -ge 3) { throw "signtool exited $LASTEXITCODE on $f" }
+            Start-Sleep -Seconds 15
+          }
+          $sig = Get-AuthenticodeSignature -LiteralPath $f
+          if ($sig.SignerCertificate.Thumbprint -ne $env:THUMBPRINT) {
+            throw "$f came back signed by $($sig.SignerCertificate.Thumbprint)"
+          }
+          if (-not $sig.TimeStamperCertificate) { throw "$f carries no RFC 3161 timestamp" }
+          Write-Host "  signed $f"
+        }

@@ -24,6 +24,10 @@ if (-not $ProbeOnly) {
     if (-not $env:CERTUM_EMAIL) { throw 'CERTUM_EMAIL is empty' }
     if (-not $env:CERTUM_OTP_URI) { throw 'CERTUM_OTP_URI is empty' }
 }
+# Out of the environment before SimplySign starts, so that it does not inherit them.
+$email = $env:CERTUM_EMAIL
+$otpUri = $env:CERTUM_OTP_URI
+Remove-Item Env:CERTUM_EMAIL, Env:CERTUM_OTP_URI -ErrorAction SilentlyContinue
 
 function ConvertFrom-Base32([string]$s) {
     $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
@@ -38,11 +42,11 @@ function ConvertFrom-Base32([string]$s) {
 # Honour the URI's own algorithm: Certum issues SHA-256 seeds, and a snippet that
 # assumes SHA-1 emits a wrong code silently, which looks exactly like a typing failure.
 $q = @{}
-foreach ($kv in (($env:CERTUM_OTP_URI -replace '^[^?]*\??', '') -split '&')) {
+foreach ($kv in (($otpUri -replace '^[^?]*\??', '') -split '&')) {
     $p = $kv -split '=', 2
     if ($p.Count -eq 2) { $q[$p[0].ToLower()] = [uri]::UnescapeDataString($p[1]) }
 }
-$secret = if ($q['secret']) { $q['secret'] } else { $env:CERTUM_OTP_URI }
+$secret = if ($q['secret']) { $q['secret'] } else { $otpUri }
 if ($secret) { Write-Host "::add-mask::$secret" }
 $alg = if ($q['algorithm']) { $q['algorithm'].ToUpper() } else { 'SHA1' }
 $digits = if ($q['digits']) { [int]$q['digits'] } else { 6 }
@@ -292,7 +296,7 @@ for ($try = 1; -not $wshell.AppActivate($owner); $try++) {
     Start-Sleep -Seconds 2
 }
 Start-Sleep -Milliseconds 800
-$wshell.SendKeys("$(Protect-SendKeys $env:CERTUM_EMAIL){TAB}$otp{ENTER}")
+$wshell.SendKeys("$(Protect-SendKeys $email){TAB}$otp{ENTER}")
 
 # The virtual card appears in the user's store within seconds of a good login.
 $deadline = (Get-Date).AddSeconds(90)

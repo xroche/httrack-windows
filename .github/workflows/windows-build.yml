@@ -409,6 +409,53 @@ jobs:
           Add-Type -TypeDefinition $src
           Write-Host 'OK: the login script parses and its tray helper compiles.'
 
+  # The sign job runs the Certum actions on a tag only, behind an approval, and
+  # other front-ends call them by SHA, so run their secret-free half on every push.
+  certum-actions:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: Checkout httrack-windows
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: httrack-windows
+
+      - name: Open the SimplySign login window, without credentials
+        uses: ./httrack-windows/.github/actions/certum-login
+        with:
+          thumbprint: none
+          probe-only: 'true'
+
+      - name: Make a throwaway code-signing certificate and a file to sign
+        id: cert
+        shell: pwsh
+        run: |
+          $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=certum-sign test' -CertStoreLocation Cert:\CurrentUser\My
+          $f = Join-Path $env:RUNNER_TEMP 'sign-me.exe'
+          Copy-Item "$env:SystemRoot\System32\whoami.exe" $f
+          "thumbprint=$($c.Thumbprint)" | Out-File -Append $env:GITHUB_OUTPUT
+          "file=$f" | Out-File -Append $env:GITHUB_OUTPUT
+
+      - name: Sign it with the shared action
+        uses: ./httrack-windows/.github/actions/certum-sign
+        with:
+          files: ${{ steps.cert.outputs.file }}
+          thumbprint: ${{ steps.cert.outputs.thumbprint }}
+
+      # Control: the action must refuse a file it did not sign with this certificate.
+      - name: A wrong thumbprint fails the action
+        id: wrong
+        continue-on-error: true
+        uses: ./httrack-windows/.github/actions/certum-sign
+        with:
+          files: ${{ steps.cert.outputs.file }}
+          thumbprint: 0000000000000000000000000000000000000000
+
+      - name: Check the control failed
+        if: steps.wrong.outcome != 'failure'
+        shell: pwsh
+        run: throw 'certum-sign accepted a thumbprint it could not have signed with'
+
   build:
     runs-on: windows-2022
     timeout-minutes: 60
@@ -1501,8 +1548,6 @@ jobs:
     env:
       # Public material; the certificate itself is RSA-4096, valid to 2027-07-28.
       THUMBPRINT: AEEE0C1672811FEBB33099FB433FC0D70E5B89C2
-      MSI_URL: https://files.certum.eu/software/SimplySignDesktop/Windows/9.4.4.92/SimplySignDesktop-9.4.4.92-64-bit-en.msi
-      MSI_SHA256: 8ec420fc27798b86078b7bd02fe7152097e1b3005bab51820eaca8e57df84da3
     steps:
       # An empty value would check out the engine's master instead, silently
       # packaging sources that never went through the build job.
@@ -1535,53 +1580,20 @@ jobs:
           pattern: WinHTTrack-*-Release
           path: payload
 
-      - name: Locate signtool
-        shell: pwsh
-        run: |
-          $st = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
-                  Where-Object FullName -like '*\x64\*' | Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $st) { throw 'no signtool.exe in the Windows SDK' }
-          # On PATH because Inno's [SignTool] runs it by name too.
-          Add-Content -Path $env:GITHUB_PATH -Value $st.DirectoryName
-          Write-Host "signtool: $($st.FullName)"
-
-      - name: Install SimplySign Desktop
-        shell: pwsh
-        run: |
-          $msi = "$PWD\SimplySignDesktop.msi"
-          Invoke-WebRequest $env:MSI_URL -OutFile $msi
-          $got = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLower()
-          if ($got -ne $env:MSI_SHA256) { throw "MSI is $got, not $env:MSI_SHA256" }
-
-          # It installs a virtual smart-card driver, so verify who produced the bytes.
-          $sig = Get-AuthenticodeSignature $msi
-          if ($sig.Status -ne 'Valid') { throw "MSI signature is $($sig.Status)" }
-          if ($sig.SignerCertificate.Subject -notmatch 'O=Asseco Data Systems S\.A\.') {
-            throw "MSI signed by an unexpected party: $($sig.SignerCertificate.Subject)"
-          }
-          Write-Host "MSI verified: $($sig.SignerCertificate.Subject)"
-
-          $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', $msi, '/quiet', '/norestart'
-          # 3010 is "success, reboot required" -- fine, the driver loads anyway.
-          if ($p.ExitCode -notin 0, 3010) { throw "msiexec exited $($p.ExitCode)" }
-          $exe = 'C:\Program Files\Certum\SimplySign Desktop\SimplySignDesktop.exe'
-          if (-not (Test-Path $exe)) { throw "not where 9.4.4.92 installs: $exe" }
-          "SSD_EXE=$exe" | Out-File -Append $env:GITHUB_ENV
-
       # Opens a two-hour window in which signtool can use the cloud key; everything
       # below has to happen inside it.
       - name: Sign in to SimplySign
-        shell: pwsh
-        env:
-          CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
-          CERTUM_OTP_URI: ${{ secrets.CERTUM_OTP_URI }}
-        run: >
-          ./httrack-windows/tools/simplysign-login.ps1
-          -Exe "$env:SSD_EXE" -Thumbprint $env:THUMBPRINT
+        uses: ./httrack-windows/.github/actions/certum-login
+        with:
+          email: ${{ secrets.CERTUM_EMAIL }}
+          otp-uri: ${{ secrets.CERTUM_OTP_URI }}
+          thumbprint: ${{ env.THUMBPRINT }}
 
-      - name: Sign the binaries
+      - name: List the binaries to sign
+        id: pes
         shell: pwsh
         run: |
+          $list = @()
           # Nothing downstream would notice this loop running zero times: it would
           # sign nothing and exit 0.
           $dirs = @(Get-ChildItem payload -Directory)
@@ -1612,23 +1624,17 @@ jobs:
               if ($f -notin $pes.Name) { throw "$($d.Name) has no $f to sign" }
             }
             Write-Host "--- $($d.Name): $($pes.Count) to sign, $($vendored.Count) vendored ---"
-            foreach ($f in $pes) {
-              # Every file is a fresh call to the timestamp server; one hiccup should
-              # not cost a release.
-              for ($try = 1; ; $try++) {
-                signtool sign /sha1 $env:THUMBPRINT /fd sha256 /tr http://time.certum.pl /td sha256 $f.FullName
-                if ($LASTEXITCODE -eq 0) { break }
-                if ($try -ge 3) { throw "signtool exited $LASTEXITCODE on $($f.Name)" }
-                Start-Sleep -Seconds 15
-              }
-              $sig = Get-AuthenticodeSignature $f.FullName
-              if ($sig.SignerCertificate.Thumbprint -ne $env:THUMBPRINT) {
-                throw "$($f.Name) came back signed by $($sig.SignerCertificate.Thumbprint)"
-              }
-              if (-not $sig.TimeStamperCertificate) { throw "$($f.Name) carries no RFC 3161 timestamp" }
-              Write-Host "  signed $($f.Name)"
-            }
+            $list += $pes.FullName
           }
+          "files<<EOF_PES" | Out-File -Append $env:GITHUB_OUTPUT
+          $list | Out-File -Append $env:GITHUB_OUTPUT
+          'EOF_PES' | Out-File -Append $env:GITHUB_OUTPUT
+
+      - name: Sign the binaries
+        uses: ./httrack-windows/.github/actions/certum-sign
+        with:
+          files: ${{ steps.pes.outputs.files }}
+          thumbprint: ${{ env.THUMBPRINT }}
 
       # Rebuilt from the signed binaries, because Inno packs them as opaque bytes:
       # signing the installer afterwards would leave everything inside it unsigned.
