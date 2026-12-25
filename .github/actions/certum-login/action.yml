@@ -1,0 +1,72 @@
+# Shared with other front-ends, which call it by commit SHA from their own sign job.
+name: Sign in to Certum SimplySign
+description: Install SimplySign Desktop, put signtool on PATH, and log in, so signtool can use the Certum cloud key for two hours.
+
+inputs:
+  email:
+    description: The SimplySign account e-mail. Pass a secret.
+    default: ''
+  otp-uri:
+    description: The otpauth:// URI from the activation QR code. Pass a secret.
+    default: ''
+  thumbprint:
+    description: SHA-1 thumbprint of the certificate the login must make available.
+    required: true
+  probe-only:
+    description: "'true' to stop once the login window opens, before any credential is used."
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Locate signtool
+      shell: pwsh
+      run: |
+        $st = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
+                Where-Object FullName -like '*\x64\*' | Sort-Object FullName -Descending | Select-Object -First 1
+        if (-not $st) { throw 'no signtool.exe in the Windows SDK' }
+        # On PATH because Inno's [SignTool] runs it by name too.
+        Add-Content -Path $env:GITHUB_PATH -Value $st.DirectoryName
+        Write-Host "signtool: $($st.FullName)"
+
+    - name: Install SimplySign Desktop
+      shell: pwsh
+      env:
+        MSI_URL: https://files.certum.eu/software/SimplySignDesktop/Windows/9.4.4.92/SimplySignDesktop-9.4.4.92-64-bit-en.msi
+        MSI_SHA256: 8ec420fc27798b86078b7bd02fe7152097e1b3005bab51820eaca8e57df84da3
+      run: |
+        $msi = Join-Path $env:RUNNER_TEMP 'SimplySignDesktop.msi'
+        Invoke-WebRequest $env:MSI_URL -OutFile $msi
+        $got = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLower()
+        if ($got -ne $env:MSI_SHA256) { throw "MSI is $got, not $env:MSI_SHA256" }
+
+        # It installs a virtual smart-card driver, so verify who produced the bytes.
+        $sig = Get-AuthenticodeSignature $msi
+        if ($sig.Status -ne 'Valid') { throw "MSI signature is $($sig.Status)" }
+        if ($sig.SignerCertificate.Subject -notmatch 'O=Asseco Data Systems S\.A\.') {
+          throw "MSI signed by an unexpected party: $($sig.SignerCertificate.Subject)"
+        }
+        Write-Host "MSI verified: $($sig.SignerCertificate.Subject)"
+
+        $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', $msi, '/quiet', '/norestart'
+        # 3010 is "success, reboot required" -- fine, the driver loads anyway.
+        if ($p.ExitCode -notin 0, 3010) { throw "msiexec exited $($p.ExitCode)" }
+        $exe = 'C:\Program Files\Certum\SimplySign Desktop\SimplySignDesktop.exe'
+        if (-not (Test-Path $exe)) { throw "not where 9.4.4.92 installs: $exe" }
+
+    # Opens a two-hour window in which signtool can use the cloud key.
+    - name: Sign in to SimplySign
+      shell: pwsh
+      env:
+        CERTUM_EMAIL: ${{ inputs.email }}
+        CERTUM_OTP_URI: ${{ inputs.otp-uri }}
+        THUMBPRINT: ${{ inputs.thumbprint }}
+        PROBE_ONLY: ${{ inputs.probe-only }}
+      run: |
+        $script = Join-Path $env:GITHUB_ACTION_PATH '..\..\..\tools\simplysign-login.ps1'
+        $exe = 'C:\Program Files\Certum\SimplySign Desktop\SimplySignDesktop.exe'
+        if ($env:PROBE_ONLY -eq 'true') {
+          & $script -Exe $exe -Thumbprint $env:THUMBPRINT -ProbeOnly
+        } else {
+          & $script -Exe $exe -Thumbprint $env:THUMBPRINT
+        }
