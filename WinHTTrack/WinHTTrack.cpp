@@ -3021,6 +3021,20 @@ BOOL CWinHTTrackApp::InitInstance()
             && WhttEndPanelFor(-100, HTS_TRUE) == WHTT_END_ERROR
             && WhttEndPanelFor(HTTRACK_NO_THREAD, HTS_TRUE) == WHTT_END_ERROR,
             "a finished, stopped or failed mirror got the wrong end panel");
+      {
+        char t[5][16];
+
+        for(int k = 0 ; k < 5 ; k++)
+          strcpybuff(t[k], "x");
+        WhttEndTitleFor(WHTT_END_FINISHED, "Done\nmore", t[0], sizeof(t[0]));
+        WhttEndTitleFor(WHTT_END_ERROR, "Failed\nmore", t[1], sizeof(t[1]));
+        WhttEndTitleFor(WHTT_END_NO_RESULT, "No result\r\nmore", t[2], sizeof(t[2]));
+        WhttEndTitleFor(WHTT_END_STOPPED, "Stopped\nmore", t[3], sizeof(t[3]));
+        WhttEndTitleFor(WHTT_END_FINISHED, "Done", t[4], 0);
+        check(t[0][0] == '\0' && strcmp(t[1], "Failed") == 0 && strcmp(t[2], "No result") == 0
+              && strcmp(t[3], "Stopped") == 0 && strcmp(t[4], "x") == 0,
+              "a failed or stopped mirror was not titled by its own end message");
+      }
 
       for(int k = 0 ; k < n ; k++) {
         if (!r[k].ok) {
@@ -3036,8 +3050,8 @@ BOOL CWinHTTrackApp::InitInstance()
       WhttOptDestroy();
       termine = 0;
       HTTRACK_result = 0;
-      if (nchecks != 19) {
-        fprintf(stderr, "FATAL: stale mirror ran %d checks, expected 19\n", nchecks);
+      if (nchecks != 20) {
+        fprintf(stderr, "FATAL: stale mirror ran %d checks, expected 20\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }

@@ -302,7 +302,7 @@ BOOL Cinfoend::OnSetActive( ) {
   }
 
   this_CWizTab->SetWizardButtons(PSWIZB_FINISH);
-  /* LANG_F18b says the mirror finished, which a stopped one did not (#176). */
+  /* Empty means a finished mirror, which LANG_F18b names (#176). */
   SetWindowTextCP(this_app->GetMainWnd(),
                   end_mirror_title[0] != '\0' ? end_mirror_title : LANG_F18b);
   SetDlgItemTextCP(this_CWizTab, IDCANCEL,LANG_QUIT);

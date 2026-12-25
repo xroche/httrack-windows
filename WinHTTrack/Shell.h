@@ -523,6 +523,10 @@ WhttEndPanel WhttEndPanelFor(int result, hts_tristate completed);
    Exposed for --selftest. */
 void firstLineOf(const char *msg, char *dest, size_t size);
 
+/* DEST takes the window title for PANEL's end message BODY: its first line, or empty for a
+   finished mirror, which the caller titles with LANG_F18b. Exposed for --selftest. */
+void WhttEndTitleFor(WhttEndPanel panel, const char *body, char *dest, size_t size);
+
 /* The engine's defaults, for telling the user what a field left empty will do. Never
    freed, because hts_free_opt() stops every running FTP worker. */
 const httrackp* WhttEngineDefaults();

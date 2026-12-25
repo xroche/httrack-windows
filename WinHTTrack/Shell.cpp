@@ -2445,6 +2445,16 @@ WhttEndPanel WhttEndPanelFor(int result, hts_tristate completed) {
 }
 
 // see Shell.h
+void WhttEndTitleFor(WhttEndPanel panel, const char *body, char *dest, size_t size) {
+  if (size == 0)
+    return;
+  if (panel == WHTT_END_FINISHED)
+    dest[0] = '\0';
+  else
+    firstLineOf(body, dest, size);
+}
+
+// see Shell.h
 void firstLineOf(const char *msg, char *dest, size_t size) {
   size_t n = 0;
 
@@ -2939,10 +2949,8 @@ void lance(LONG gen) {
     }
     //
     /* New pannel */
-    /* The panel outlives one mirror, so a stop must not title the next one. */
-    end_mirror_title[0] = '\0';
-    const WhttEndPanel panel = WhttEndPanelFor(result, global_opt != NULL
-                                               ? hts_mirror_completed(global_opt) : HTS_DEFAULT);
+    WhttEndPanel panel = WhttEndPanelFor(result, global_opt != NULL
+                                         ? hts_mirror_completed(global_opt) : HTS_DEFAULT);
     if (panel == WHTT_END_NO_RESULT) {
       // English only, because the catalogs live in the engine tree.
       strcpybuff(end_mirror_msg, "WinHTTrack did not get the mirror's result in time. See the log file(s) to check what was saved.");
@@ -2966,8 +2974,6 @@ void lance(LONG gen) {
       //AfxMessageBox(s,MB_OK+MB_ICONINFORMATION);
     } else if (panel == WHTT_END_STOPPED) {
       strcpybuff(end_mirror_msg,LANG(LANG_F22s /*"Mirroring operation stopped before the end.\nThe files already downloaded are kept.\nSee log file(s) if necessary.\n\nThanks for using WinHTTrack!"*/));
-      /* Its own first line, so the title is translated wherever the body is (#176). */
-      firstLineOf(end_mirror_msg, end_mirror_title, sizeof(end_mirror_title));
     } else {
       strcpybuff(end_mirror_msg,LANG(LANG_F22 /*"The mirror is finished.\nClick OK to quit WinHTTrack.\nSee log file(s) if necessary to ensure that everything is OK.\n\nThanks for using WinHTTrack!","Le miroir est terminé\nCliquez sur OK pour quitter WinHTTrack\nVoir au besoin les fichiers d'audit pour vérifier que tout s'est bien passé\n\nMerci d'utiliser WinHTTrack!"*/));
       //AfxMessageBox("The mirror is finished.\nClic OK to quit WinHTTrack.\nSee log file(s) if necessary to ensure that everything is OK.\n\nThanks for using WinHTTrack!",MB_OK+MB_ICONINFORMATION);
@@ -2979,9 +2985,10 @@ void lance(LONG gen) {
     if (connected == -1)
       if ((int) strlen(connected_err) > 0) {
         strcpybuff(end_mirror_msg,connected_err);
-        end_mirror_title[0] = '\0';   /* this body is no longer the stop message */
+        panel = WHTT_END_ERROR;
       }
 #endif
+    WhttEndTitleFor(panel, end_mirror_msg, end_mirror_title, sizeof(end_mirror_title));
       {
         char pathlog[HTS_URLMAXSIZE*2];
         strcpybuff(pathlog,dialog0->GetPath());
