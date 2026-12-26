@@ -734,8 +734,14 @@ static bool withEnv(const std::wstring &folder, const std::string &label,
   e->waiters.push_back(done);
   if (e->creating)
     return true;
-  e->creating = true;
   SHCreateDirectoryExW(NULL, folder.c_str(), NULL);
+  /* The runtime never answers on a folder it cannot use, such as a path that is a file. */
+  if (!folderExists(folder)) {
+    e->waiters.clear();
+    g_envs.erase(key);
+    return false;
+  }
+  e->creating = true;
 
   const auto options = Make<CoreWebView2EnvironmentOptions>();
 
