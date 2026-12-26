@@ -468,13 +468,13 @@ def main():
     # The sites a login went through reach the engine only through these three lines.
     dll = read(os.path.join(ROOT, "BrowserLogin", "WhttBrowserLogin.cpp"))
     for needle, where, text in (
-        ("request.onPage = takePage;", "browserLoginRun()", login),
+        ("request.on_page = takePage;", "browserLoginRun()", login),
         (
             "const CString hosts = browserLoginHostList(harvest.pages);",
             "browserLoginMakeBundle()",
             login,
         ),
-        ("request->onPage(request->onPageCtx, ", "the DLL", dll),
+        ("s->onPage(s->ctx, ", "the DLL", dll),
     ):
         if needle not in text:
             sys.exit("%s no longer passes on the login's sites" % where)

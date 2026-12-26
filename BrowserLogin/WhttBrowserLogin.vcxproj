@@ -36,8 +36,8 @@
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
 
-  <!-- No MFC, and Unicode: every WebView2 entry point is wide-character, and the ABI in
-       WhttBrowserLogin.h is UTF-8 whatever the GUI builds under. -->
+  <!-- No MFC, and Unicode: every WebView2 entry point is wide-character, and the API in
+       the engine's htsbrowserlogin.h is UTF-8 whatever the GUI builds under. -->
   <PropertyGroup Condition="'$(Configuration)'=='Debug'" Label="Configuration">
     <ConfigurationType>DynamicLibrary</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
@@ -64,6 +64,9 @@
     <VcpkgTriplet Condition="'$(Platform)'=='ARM64'">arm64-windows-static-md</VcpkgTriplet>
     <OutDir>$(MSBuildThisFileDirectory)..\WinHTTrack\bin\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(Platform)\$(Configuration)\</IntDir>
+    <!-- /p:BrowserLoginTest=true builds the conformance-test DLL, beside the shipped one. -->
+    <OutDir Condition="'$(BrowserLoginTest)'=='true'">$(MSBuildThisFileDirectory)..\WinHTTrack\bin\$(Platform)\$(Configuration)-bltest\</OutDir>
+    <IntDir Condition="'$(BrowserLoginTest)'=='true'">$(Platform)\$(Configuration)-bltest\</IntDir>
     <!-- Nothing links this DLL, so its import library belongs out of the package. -->
     <ImportLibrary>$(IntDir)$(TargetName).lib</ImportLibrary>
     <LinkIncremental Condition="'$(Configuration)'=='Debug'">true</LinkIncremental>
@@ -80,6 +83,8 @@
       <!-- We name these rather than inherit them, so dropping one shows in CI. -->
       <ControlFlowGuard>Guard</ControlFlowGuard>
       <BufferSecurityCheck>true</BufferSecurityCheck>
+      <!-- htsbrowserlogin.h, the API this DLL implements, is the engine's. -->
+      <AdditionalIncludeDirectories>$(HttrackRoot)\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ResourceCompile>
       <PreprocessorDefinitions Condition="'$(Configuration)'=='Debug'">_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -93,11 +98,19 @@
       <SubSystem>Windows</SubSystem>
       <!-- WebView2LoaderStatic.lib is what the webview2 port installs under a static
            triplet. version.lib reads the browser version. -->
-      <AdditionalDependencies>WebView2LoaderStatic.lib;version.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>WebView2LoaderStatic.lib;version.lib;shlwapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <!-- The export set, so the GUI resolves undecorated names on all three platforms. -->
       <ModuleDefinitionFile>WhttBrowserLogin.def</ModuleDefinitionFile>
+      <ModuleDefinitionFile Condition="'$(BrowserLoginTest)'=='true'">WhttBrowserLogin-test.def</ModuleDefinitionFile>
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup Condition="'$(BrowserLoginTest)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>HTS_BROWSER_LOGIN_TEST;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(HttrackRoot)\tests\browserlogin;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
   </ItemDefinitionGroup>
 
   <!-- /CETCOMPAT marks the image for shadow stacks, and is x64 only. -->
@@ -141,15 +154,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ClInclude Include="WhttBrowserLogin.h" />
-  </ItemGroup>
-
-  <ItemGroup>
     <ResourceCompile Include="WhttBrowserLogin.rc" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="WhttBrowserLogin.def" />
+    <None Include="WhttBrowserLogin-test.def" />
   </ItemGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

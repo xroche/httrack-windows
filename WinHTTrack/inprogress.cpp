@@ -1163,11 +1163,11 @@ LRESULT Cinprogress::OnRelogin(WPARAM wParam,LPARAM lParam) {
     /* The engine's target is UTF-8, and the browser takes the ANSI codepage. Reuse the
        first login's profile, so the user may still be signed in. */
     CopyTextUTF8ToCP(target, sizeof(target), p.target);
-    const WhttBrowserLoginResult result =
+    const int32_t result =
       browserLoginRun(AfxGetMainWnd()->m_hWnd, target,
                       browserLoginProfileDir(browserLoginUserDir(), GetCurrentProcessId()),
                       got);
-    if (result != WhttBrowserLoginDone) {
+    if (!browserLoginHarvested(result)) {
       reloginLog(LOG_WARNING, "Login for %s not renewed: %s", p.bundle,
                  browserLoginRunWhy(result));
       WhttReloginGiveUp(p.bundle);

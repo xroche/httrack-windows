@@ -497,6 +497,81 @@ jobs:
         shell: pwsh
         run: throw 'certum-sign accepted a thumbprint it could not have signed with'
 
+  # Builds the DLL with its test table and drives it against the engine's login server.
+  browser-login-conformance:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    env:
+      X_VCPKG_ASSET_SOURCES: 'x-script,curl.exe --location --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 3 --create-dirs --output {dst} {url}'
+    steps:
+      - name: Checkout httrack-windows
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: httrack-windows
+
+      - name: Checkout httrack engine (sibling)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: xroche/httrack
+          ref: ${{ vars.HTTRACK_ENGINE_REF }}
+          path: httrack
+
+      # TEMPORARY until the engine pin includes httrack #2952: delete before merge.
+      - name: Fetch the browser-login headers from httrack #2952 (TEMPORARY)
+        shell: pwsh
+        run: |
+          $sha = 'c27224698cd5d34d6bb67b0d2ba179e3af0e67d8'
+          foreach ($p in 'src/htsbrowserlogin.h', 'tests/browserlogin/htsbrowserlogin_test.h',
+                         'tests/browserlogin/blserver.py', 'tests/browserlogin/automation.js',
+                         'tests/browserlogin/testcert.pem', 'tests/browserlogin/testkey.pem') {
+            $dst = Join-Path httrack $p
+            if (Test-Path $dst) { continue }
+            New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+            Invoke-WebRequest "https://raw.githubusercontent.com/xroche/httrack/$sha/$p" -OutFile $dst
+            Write-Host "fetched $p from $sha"
+          }
+
+      - name: Locate MSBuild
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+          if (-not $vs) { throw 'no Visual Studio with MSBuild found' }
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $vs 'MSBuild\Current\Bin')
+
+      - name: Point vcpkg at the browser-login baseline
+        shell: pwsh
+        run: |
+          $baseline = (Get-Content httrack-windows/BrowserLogin/vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+          git -C C:\vcpkg fetch --depth 1 origin $baseline
+          git -C C:\vcpkg checkout $baseline -- versions
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg baseline $baseline unreachable" }
+          vcpkg integrate install
+
+      - name: Build the test DLL
+        working-directory: httrack-windows
+        shell: pwsh
+        run: |
+          msbuild BrowserLogin\WhttBrowserLogin.vcxproj /m /p:Configuration=Release /p:Platform=x64 `
+            /p:VcpkgEnableManifest=true /p:BrowserLoginTest=true
+          if ($LASTEXITCODE -ne 0) { throw "msbuild failed with $LASTEXITCODE" }
+
+      - name: Run the conformance driver
+        shell: pwsh
+        run: |
+          python httrack-windows/tools/browser-login-conformance.py `
+            httrack-windows/WinHTTrack/bin/x64/Release-bltest/WhttBrowserLogin.dll `
+            httrack/tests/browserlogin "$env:RUNNER_TEMP/bl-shots"
+          if ($LASTEXITCODE -ne 0) { throw "conformance failed with $LASTEXITCODE" }
+
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-login-conformance
+          path: ${{ runner.temp }}/bl-shots
+          if-no-files-found: ignore
+
   build:
     runs-on: windows-2022
     timeout-minutes: 60
@@ -536,6 +611,21 @@ jobs:
           ref: ${{ vars.HTTRACK_ENGINE_REF }}
           path: httrack
           submodules: recursive
+
+      # TEMPORARY until the engine pin includes httrack #2952: delete before merge.
+      - name: Fetch the browser-login headers from httrack #2952 (TEMPORARY)
+        shell: pwsh
+        run: |
+          $sha = 'c27224698cd5d34d6bb67b0d2ba179e3af0e67d8'
+          foreach ($p in 'src/htsbrowserlogin.h', 'tests/browserlogin/htsbrowserlogin_test.h',
+                         'tests/browserlogin/blserver.py', 'tests/browserlogin/automation.js',
+                         'tests/browserlogin/testcert.pem', 'tests/browserlogin/testkey.pem') {
+            $dst = Join-Path httrack $p
+            if (Test-Path $dst) { continue }
+            New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+            Invoke-WebRequest "https://raw.githubusercontent.com/xroche/httrack/$sha/$p" -OutFile $dst
+            Write-Host "fetched $p from $sha"
+          }
 
       # Same reason as the anchors below: the engine is unpinned, so a translator's edit
       # upstream reaches the title bar here with nothing in between.
@@ -752,6 +842,10 @@ jobs:
           # Microsoft's loader DLL is Microsoft's to sign, so the helper's own manifest
           # takes the webview2 port statically. An import of it means that stopped working.
           if ($hi -match 'WebView2Loader') { $fail += 'WhttBrowserLogin.dll imports WebView2Loader.dll instead of linking the static loader' }
+          # The shipped DLL serves the API and nothing else: no test table, no ABI 4 export.
+          $hx = (& $env:DUMPBIN /exports $helper) -join "`n"
+          if ($hx -notmatch '\bhts_browser_login_get\b') { $fail += 'WhttBrowserLogin.dll does not export hts_browser_login_get' }
+          if ($hx -match 'hts_browser_login_get_test|WhttBrowserLogin(Abi|Run|Available)') { $fail += 'WhttBrowserLogin.dll exports a test or ABI 4 entry point' }
           if ($fail) { $fail | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
           Write-Host 'Windows 7 floor held: the helper carries EventSetInformation and the exe imports neither it nor the helper'
 

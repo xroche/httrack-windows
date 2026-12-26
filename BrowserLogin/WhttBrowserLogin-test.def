@@ -1,0 +1,4 @@
+; A test build (HTS_BROWSER_LOGIN_TEST) adds the test table, which no shipped DLL exports.
+EXPORTS
+    hts_browser_login_get
+    hts_browser_login_get_test

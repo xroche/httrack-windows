@@ -35,9 +35,8 @@ Please visit our Website: http://www.httrack.com
 #ifndef WHTT_BROWSER_LOGIN_LOADER_H
 #define WHTT_BROWSER_LOGIN_LOADER_H
 
-/* The entry points this loader resolves. A Whtt prefix marks what crosses into the DLL,
-   so everything named below stays inside the program. */
-#include "WhttBrowserLogin.h"
+/* The engine's browser login API, which WhttBrowserLogin.dll implements on WebView2. */
+#include "htsbrowserlogin.h"
 
 /* CookieRecord, which is what a harvested cookie becomes on this side. */
 #include "cookie-file.h"
@@ -48,7 +47,7 @@ enum BrowserLoginState {
   BrowserLoginMissing, /* nothing of that name beside the program */
   BrowserLoginNotLoadable,  /* Windows 7, or a file we cannot run */
   BrowserLoginNoExport,
-  BrowserLoginWrongAbi      /* a DLL from another build of the program */
+  BrowserLoginWrongAbi      /* a DLL serving another HTS_BROWSER_LOGIN_ABI */
 };
 
 /* Loads the helper on the first call and keeps the answer. Only the UI thread may call
@@ -80,13 +79,16 @@ struct BrowserLoginHarvest {
 };
 
 /* Opens the browser on URL with PARENT greyed out under it, and fills HARVEST once the
-   user closes it. PROFILE is the folder the browser keeps its login in. */
-WhttBrowserLoginResult browserLoginRun(HWND parent, const CString &url,
-                                       const CString &profile,
-                                       BrowserLoginHarvest &harvest);
+   user closes it. PROFILE is the folder the browser keeps its login in. Returns an
+   HTS_BL_RESULT_* code. */
+int32_t browserLoginRun(HWND parent, const CString &url, const CString &profile,
+                        BrowserLoginHarvest &harvest);
+
+/* Did RESULT harvest cookies? Done, the window's close button and a host close all do. */
+BOOL browserLoginHarvested(int32_t result);
 
 /* Returns a string literal naming RESULT, for a user or for --selftest. */
-const char *browserLoginRunWhy(WhttBrowserLoginResult result);
+const char *browserLoginRunWhy(int32_t result);
 
 /* The page the browser opens first: the first address of URLS, given the scheme the
    crawl would give it. Empty when URLS holds no address. */
