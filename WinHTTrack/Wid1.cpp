@@ -933,12 +933,12 @@ void Wid1::OnBrowserLogin()
   /* The top-level window, so the wizard cannot move on or switch project meanwhile.
      One profile per run of the program, so a second login in this session finds the
      user still signed in, and nothing of it survives the program closing. */
-  const WhttBrowserLoginResult result =
+  const int32_t result =
     browserLoginRun(GetTopLevelParent()->m_hWnd, typed,
                     browserLoginProfileDir(browserLoginUserDir(), GetCurrentProcessId()),
                     got);
 
-  if (result != WhttBrowserLoginDone) {
+  if (!browserLoginHarvested(result)) {
     said.Format(browserLoginText(LANG(LANG_BROWSERLOGINFAILED),
                                  "The browser did not open: %s."),
                 browserLoginRunWhy(result));

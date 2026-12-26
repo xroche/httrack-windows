@@ -48,11 +48,9 @@ extern "C" {
    its own. */
 static BOOL asked = FALSE;
 static BrowserLoginState state = BrowserLoginMissing;
-static WhttBrowserLoginAvailableFn available = NULL;
-static WhttBrowserLoginRunFn runner = NULL;
+static const hts_browser_login_api *api = NULL;
 
-/* Fills the two entry points above on BrowserLoginReady and leaves them alone
-   otherwise. */
+/* Fills api on BrowserLoginReady and leaves it alone otherwise. */
 static BrowserLoginState loadHelper(void) {
   char path[MAX_PATH];
   const DWORD n = GetModuleFileNameA(NULL, path, (DWORD) sizeof(path));
@@ -75,23 +73,19 @@ static BrowserLoginState loadHelper(void) {
   if (dll == NULL) {
     return BrowserLoginNotLoadable;
   }
-  const WhttBrowserLoginAbiFn abi =
-    (WhttBrowserLoginAbiFn) GetProcAddress(dll, "WhttBrowserLoginAbi");
-  const WhttBrowserLoginAvailableFn avail =
-    (WhttBrowserLoginAvailableFn) GetProcAddress(dll, "WhttBrowserLoginAvailable");
-  const WhttBrowserLoginRunFn run =
-    (WhttBrowserLoginRunFn) GetProcAddress(dll, "WhttBrowserLoginRun");
-  if (abi == NULL || avail == NULL || run == NULL) {
+  const hts_browser_login_get_fn get =
+    (hts_browser_login_get_fn) GetProcAddress(dll, HTS_BROWSER_LOGIN_ENTRY);
+  if (get == NULL) {
     FreeLibrary(dll);
     return BrowserLoginNoExport;
   }
-  /* A DLL and an exe from two builds would otherwise call through a signature that moved. */
-  if (abi() != WHTT_BROWSER_LOGIN_ABI) {
+  /* A DLL and an exe from two builds would otherwise call through a table that moved. */
+  const hts_browser_login_api *const table = get(HTS_BROWSER_LOGIN_ABI);
+  if (table == NULL || table->abi != HTS_BROWSER_LOGIN_ABI || table->size < HTS_BL_API_SIZE_1) {
     FreeLibrary(dll);
     return BrowserLoginWrongAbi;
   }
-  available = avail;
-  runner = run;
+  api = table;
   return BrowserLoginReady;
 }
 
@@ -126,12 +120,18 @@ BOOL browserLoginRuntime(char *version, size_t version_size) {
   if (browserLoginLoad() != BrowserLoginReady) {
     return FALSE;
   }
-  return available(version, version_size) ? TRUE : FALSE;
+  return api->available(version, version_size) ? TRUE : FALSE;
 }
 
+/* What one run() hands back through its callbacks, in UTF-8. */
+struct RunState {
+  BrowserLoginHarvest *harvest;
+  CStringA agent, landed;
+};
+
 /* Takes one cookie out of the DLL. */
-static int __cdecl takeCookie(void *ctx, const WhttBrowserLoginCookie *cookie) {
-  BrowserLoginHarvest *const harvest = (BrowserLoginHarvest *) ctx;
+static int32_t HTS_BL_CALL takeCookie(void *ctx, const hts_browser_login_cookie *cookie) {
+  BrowserLoginHarvest *const harvest = ((RunState *) ctx)->harvest;
   CookieRecord record;
 
   record.name = cookie->name;
@@ -139,91 +139,112 @@ static int __cdecl takeCookie(void *ctx, const WhttBrowserLoginCookie *cookie) {
   record.domain = cookie->domain;
   record.path = cookie->path;
   record.secure = cookie->secure ? TRUE : FALSE;
-  record.expires = cookie->expires;
+  record.expires = (double) cookie->expires;
   harvest->cookies.Add(record);
   return 1;
 }
 
 /* Takes the scheme, host and port of one site that answered the browser. */
-static int __cdecl takePage(void *ctx, const char *url) {
-  ((BrowserLoginHarvest *) ctx)->pages.Add(CString(url));
+static int32_t HTS_BL_CALL takePage(void *ctx, const char *site) {
+  ((RunState *) ctx)->harvest->pages.Add(CString(site));
   return 1;
 }
 
+static void HTS_BL_CALL takeInfo(void *ctx, const char *key, const char *value) {
+  RunState *const run = (RunState *) ctx;
+
+  if (strcmp(key, "user-agent") == 0)
+    run->agent = value;
+  else if (strcmp(key, "final-url") == 0)
+    run->landed = value;
+}
+
+/* run() returns the result itself, so nothing is left to do here. */
+static void HTS_BL_CALL takeFinished(void *, hts_browser_login_id, int32_t) {
+}
+
 // see browser-login.h
-WhttBrowserLoginResult browserLoginRun(HWND parent, const CString &url,
-                                       const CString &profile,
-                                       BrowserLoginHarvest &harvest) {
+int32_t browserLoginRun(HWND parent, const CString &url, const CString &profile,
+                        BrowserLoginHarvest &harvest) {
   /* -F takes whatever this holds, and the engine refuses an argument at HTS_CDLMAXSIZE,
      so a longer agent would lose the mirror rather than the field. */
-  char agent[HTS_CDLMAXSIZE];
   char ansi[HTS_CDLMAXSIZE];
   /* The engine refuses a longer address anyway, and the field caps shorter still. */
-  char landed[HTS_URLMAXSIZE * 2];
+  char here[HTS_URLMAXSIZE * 2];
   const CString wantUrl = browserLoginUtf8(url), wantProfile = browserLoginUtf8(profile);
   /* The DLL reaches no catalog, so its window carries whatever we hand it, and an empty
-     field there means it falls back to its own English. */
+     entry there means it falls back to its own English. */
   const CString wantTitle = browserLoginUtf8(LANG(LANG_BROWSERLOGINTITLE));
   const CString wantGo = browserLoginUtf8(LANG(LANG_BROWSERLOGINGO));
   const CString wantDone = browserLoginUtf8(LANG(LANG_BROWSERLOGINDONE));
   const CString wantClear = browserLoginUtf8(LANG(LANG_BROWSERLOGINCLEAR));
-  WhttBrowserLoginRequest request;
+  const char *texts[HTS_BL_TEXT_CLEAR + 1];
+  hts_browser_login_request request;
+  RunState run;
 
   if (browserLoginLoad() != BrowserLoginReady)
-    return WhttBrowserLoginNoBrowser;
+    return HTS_BL_RESULT_NO_BROWSER;
 
+  texts[HTS_BL_TEXT_TITLE] = wantTitle.IsEmpty() ? "WinHTTrack - log in with a browser"
+                                                 : (LPCSTR) wantTitle;
+  texts[HTS_BL_TEXT_GO] = wantGo.IsEmpty() ? NULL : (LPCSTR) wantGo;
+  texts[HTS_BL_TEXT_DONE] = wantDone.IsEmpty() ? NULL : (LPCSTR) wantDone;
+  texts[HTS_BL_TEXT_CLEAR] = wantClear.IsEmpty() ? NULL : (LPCSTR) wantClear;
+  run.harvest = &harvest;
   memset(&request, 0, sizeof(request));
-  request.size = sizeof(request);
+  request.size = (uint32_t) sizeof(request);
+  request.profile_mode = HTS_BL_PROFILE_KEEP;
   request.parent = parent;
   request.url = wantUrl.IsEmpty() ? NULL : (LPCSTR) wantUrl;
   request.profile = wantProfile.IsEmpty() ? NULL : (LPCSTR) wantProfile;
-  request.title = wantTitle.IsEmpty() ? "WinHTTrack - log in with a browser"
-                                     : (LPCSTR) wantTitle;
-  request.goText = wantGo.IsEmpty() ? NULL : (LPCSTR) wantGo;
-  request.doneText = wantDone.IsEmpty() ? NULL : (LPCSTR) wantDone;
-  request.clearText = wantClear.IsEmpty() ? NULL : (LPCSTR) wantClear;
-  request.onCookie = takeCookie;
-  request.onCookieCtx = &harvest;
-  request.userAgent = agent;
-  request.userAgentSize = sizeof(agent);
-  request.finalUrl = landed;
-  request.finalUrlSize = sizeof(landed);
-  request.onPage = takePage;
-  request.onPageCtx = &harvest;
+  request.texts = texts;
+  request.text_count = sizeof(texts) / sizeof(texts[0]);
+  request.ctx = &run;
+  request.on_page = takePage;
+  request.on_info = takeInfo;
+  request.on_cookie = takeCookie;
+  request.on_finished = takeFinished;
 
-  /* The DLL empties the buffer before it does anything else, so a run that stops early
-     leaves no stale agent behind. */
-  const WhttBrowserLoginResult result = (WhttBrowserLoginResult) runner(&request);
+  const int32_t result = api->run(&request);
 
-  if (result == WhttBrowserLoginDone) {
-    CopyTextUTF8ToCP(ansi, sizeof(ansi), agent);
+  if (browserLoginHarvested(result)) {
+    CopyTextUTF8ToCP(ansi, sizeof(ansi), run.agent);
     harvest.userAgent = ansi;
-
-    char here[HTS_URLMAXSIZE * 2];
-
-    CopyTextUTF8ToCP(here, sizeof(here), landed);
+    CopyTextUTF8ToCP(here, sizeof(here), run.landed);
     harvest.finalUrl = here;
   }
   return result;
 }
 
 // see browser-login.h
-const char *browserLoginRunWhy(WhttBrowserLoginResult result) {
+BOOL browserLoginHarvested(int32_t result) {
+  return result == HTS_BL_RESULT_DONE_BUTTON || result == HTS_BL_RESULT_DONE_WINDOW
+         || result == HTS_BL_RESULT_DONE_HOST;
+}
+
+// see browser-login.h
+const char *browserLoginRunWhy(int32_t result) {
   switch(result) {
-  case WhttBrowserLoginDone:
+  case HTS_BL_RESULT_DONE_BUTTON:
+  case HTS_BL_RESULT_DONE_WINDOW:
+  case HTS_BL_RESULT_DONE_HOST:
     return "done";
-  case WhttBrowserLoginBadRequest:
+  case HTS_BL_RESULT_DISCARDED:
+    return "the login was abandoned";
+  case HTS_BL_RESULT_BAD_REQUEST:
     return "WhttBrowserLogin.dll comes from another build";
-  case WhttBrowserLoginNoRuntime:
+  case HTS_BL_RESULT_NO_RUNTIME:
     return "no WebView2 runtime is installed";
-  case WhttBrowserLoginNoApartment:
+  case HTS_BL_RESULT_NO_APARTMENT:
     return "the program is not in a single-threaded apartment";
-  case WhttBrowserLoginNoWindow:
+  case HTS_BL_RESULT_NO_WINDOW:
     return "the browser window would not open";
-  case WhttBrowserLoginNoBrowser:
+  case HTS_BL_RESULT_NO_BROWSER:
     return "the WebView2 runtime would not start";
-  case WhttBrowserLoginBrowserGone:
+  case HTS_BL_RESULT_BROWSER_GONE:
     return "the browser stopped while the window was open";
+  case HTS_BL_RESULT_BUSY:
+    return "another browser login is already open";
   }
   return "the browser stopped for a reason this build has no name for";
 }

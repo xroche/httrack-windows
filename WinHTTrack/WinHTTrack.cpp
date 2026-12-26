@@ -1237,7 +1237,7 @@ BOOL CWinHTTrackApp::InitInstance()
        the CI step that runs this compares it against the registry itself. */
     {
       const BrowserLoginState st = browserLoginLoad();
-      char runtime[WHTT_BROWSER_LOGIN_VERSION_MAX] = "";
+      char runtime[HTS_BL_VERSION_MAX] = "";
       int nchecks = 0;
       BOOL have;
 
