@@ -1273,7 +1273,11 @@ class Driver:
             sess.result == DISCARDED, "clear-discard: DISCARDED (got %r)" % sess.result
         )
         check(self.wait_end(other, 30), "clear-discard: the other session ends")
-        pump_until(lambda: False, 2)
+        check(
+            other.result == DONE_HOST,
+            "clear-discard: the other harvest is DONE_HOST (got %r)" % other.result,
+        )
+        pump_until(lambda: False, 5)
         got = other.named("persist")
         check(
             not got or got[0]["value"] != old,
@@ -1314,7 +1318,35 @@ class Driver:
         for sess, sid in zip(pair, ids):
             self.api.close(sid, HARVEST)
             check(self.wait_end(sess), "fresh-twice: ends")
+            check(
+                sess.result == DONE_HOST,
+                "fresh-twice: DONE_HOST (got %r)" % sess.result,
+            )
             check(not sess.named("persist"), "fresh-twice: no login cookie")
+
+    def fresh_closed(self, profile):
+        """A FRESH session closed before its browser starts still wipes first."""
+        base = self.srv["https_localhost"]
+        self.reset()
+        self.configure(script=self.login_js, done=base + "/protected")
+        login = Session(base + "/protected", profile)
+        r = self.api.run(ctypes.byref(login.req))
+        check(r == DONE_BUTTON, "fresh-closed: signed in (got %d)" % r)
+        self.configure()
+        r, got = self.read_cookies(profile, KEEP)
+        check("persist" in dict(got), "fresh-closed: the profile holds persist")
+        sess = Session(base + "/protected", profile, mode=FRESH)
+        # open() does not pump, so this close() lands before the browser exists.
+        sid, r = self.open(sess)
+        check(r == OK, "fresh-closed: open (got %d)" % r)
+        r = self.api.close(sid, HARVEST)
+        check(r == OK, "fresh-closed: close at once (got %d)" % r)
+        check(self.wait_end(sess), "fresh-closed: ends")
+        check(
+            sess.result == DONE_HOST,
+            "fresh-closed: DONE_HOST (got %r)" % sess.result,
+        )
+        check(not sess.named("persist"), "fresh-closed: the harvest has no old login")
 
     def pinned(self):
         """Once used, the DLL stays loaded however often the host frees it."""
@@ -1409,6 +1441,7 @@ class Driver:
             ("clear-gone", lambda: self.clear_then_gone(os.path.join(self.tmp, "cg"))),
             ("clear-discard", lambda: self.clear_discard(os.path.join(self.tmp, "cd"))),
             ("fresh-twice", lambda: self.fresh_twice(os.path.join(self.tmp, "f2"))),
+            ("fresh-closed", lambda: self.fresh_closed(os.path.join(self.tmp, "fc"))),
             ("deferred", self.deferred),
             ("pinned", self.pinned),
         ]

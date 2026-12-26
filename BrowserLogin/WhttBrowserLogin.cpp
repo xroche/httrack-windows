@@ -747,6 +747,35 @@ static void releaseUnusedEnvs(void) {
   }
 }
 
+static void wipesDied(const std::string &key, bool memory);
+
+/* E's browser exited: a wipe whose session already closed hears it only here. */
+static void watchEnv(const std::shared_ptr<Env> &e, const std::wstring &key) {
+  ComPtr<ICoreWebView2Environment5> env5;
+  EventRegistrationToken token;
+  const std::weak_ptr<Env> weak = e;
+
+  if (FAILED(e->env.As(&env5)))
+    return;
+  env5->add_BrowserProcessExited(
+    Callback<ICoreWebView2BrowserProcessExitedEventHandler>(
+      [weak, key](ICoreWebView2Environment *, ICoreWebView2BrowserProcessExitedEventArgs *)
+        -> HRESULT {
+        const std::shared_ptr<Env> dead = weak.lock();
+        const auto it = g_envs.find(key);
+
+        /* A replaced environment's exit says nothing about the new browser's wipes. */
+        if (!dead || it == g_envs.end() || it->second != dead)
+          return S_OK;
+        g_envs.erase(it);
+        wipesDied("F:" + utf8Of(key.c_str()), dead->memory);
+        releaseUnusedEnvs();
+        return S_OK;
+      })
+      .Get(),
+    &token);
+}
+
 /* Calls DONE with the environment of FOLDER, or with NULL when it would not start. DONE
    may run before this returns. Returns false when the start failed at once, and then DONE
    never runs. */
@@ -792,6 +821,7 @@ static bool withEnv(const std::wstring &folder, const std::string &label, bool m
         e->creating = false;
         if (SUCCEEDED(made) && environment != NULL) {
           e->env = environment;
+          watchEnv(e, key);
           if (!e->memory)
             trace(0, BL_EV_PROFILE_CREATED, std::string(), 0, e->label);
         }
@@ -819,8 +849,6 @@ static bool withEnv(const std::wstring &folder, const std::string &label, bool m
   }
   return true;
 }
-
-static void wipesDied(const std::string &key, bool memory);
 
 /* K's browser died: the next open() of its profile starts a new keeper and browser. */
 static void dropKeeper(const std::shared_ptr<Keeper> &k) {
@@ -2148,7 +2176,12 @@ static void onController(hts_browser_login_id id, HRESULT made,
     controller->put_IsVisible(FALSE);
     if (s->waitBrowser) {
       s->waitBrowser = false;
-      if (g_wiping.count(s->key) != 0)
+      /* FRESH: the harvest waits for the wipe, so it never reads the old login. */
+      if (s->mode == HTS_BL_PROFILE_FRESH) {
+        s->waitWipe = true;
+        s->freshPending = true;
+        startFreshWipe(id);
+      } else if (g_wiping.count(s->key) != 0)
         s->waitWipe = true;
       else
         startHarvest(s);
@@ -2613,6 +2646,8 @@ static int32_t HTS_BL_CALL apiForget(const char *profile, int32_t profile_mode, 
   if (sessionsOn(key) || keeperBusy()) {
     OutputDebugStringA("WhttBrowserLogin: forget() gave up waiting for its sessions to end\n");
   }
+  /* Its sessions are gone, so a wipe still holding the profile has nobody left to wait for. */
+  wipesDied(key, false);
 
   bool gone = true;
 
