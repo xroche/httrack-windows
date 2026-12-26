@@ -363,7 +363,7 @@ runs:
         }
         # A key the engine's catalog drops shows the wrong label, not a failure. The last
         # two are the copies of "Start", so this is also where a lost increment shows.
-        if ("$so" -notmatch 'catalog keys ok on 5 checks') {
+        if ("$so" -notmatch 'catalog keys ok on 6 checks') {
           throw "selftest did not check the catalog keys"
         }
         # A malformed rule must not reach a running mirror, and the page is what stops it.
@@ -397,7 +397,7 @@ runs:
           throw "selftest did not check the Build tab's naming structure in every language"
         }
         # The grammar lives in the engine, so a change there has to land here, not in a mirror.
-        if ("$so" -notmatch 'host-alias rules ok on 34 checks') {
+        if ("$so" -notmatch 'host-alias rules ok on 37 checks') {
           throw "selftest did not check the host-alias grammar"
         }
         # A wrong wizard answer quietly applies the wrong filter rather than failing.
