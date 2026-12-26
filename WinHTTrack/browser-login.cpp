@@ -620,7 +620,8 @@ int browserLoginHostCheckCases(CString *err) {
     HOST_CHECK(fake.closes == 1 && fake.closedId == 7
                && fake.closeMode == HTS_BL_CLOSE_DISCARD,
                "close-open did not discard the open login");
-    HOST_CHECK(got.pages.GetSize() == 0, "a discarded login left its sites behind");
+    HOST_CHECK(got.pages.GetSize() == 0 && got.finalUrl.IsEmpty(),
+               "a discarded login left its sites or address behind");
     HOST_CHECK(!browserLoginBusy(), "still busy after a discarded login");
   }
   {
