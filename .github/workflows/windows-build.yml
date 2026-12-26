@@ -520,7 +520,7 @@ jobs:
       - name: Fetch the browser-login headers from httrack #2952 (TEMPORARY)
         shell: pwsh
         run: |
-          $sha = 'c27224698cd5d34d6bb67b0d2ba179e3af0e67d8'
+          $sha = '9aca2ea5d07adacb703c87cc35a3976526f02e9a'
           foreach ($p in 'src/htsbrowserlogin.h', 'tests/browserlogin/htsbrowserlogin_test.h',
                          'tests/browserlogin/blserver.py', 'tests/browserlogin/automation.js',
                          'tests/browserlogin/testcert.pem', 'tests/browserlogin/testkey.pem') {
@@ -616,7 +616,7 @@ jobs:
       - name: Fetch the browser-login headers from httrack #2952 (TEMPORARY)
         shell: pwsh
         run: |
-          $sha = 'c27224698cd5d34d6bb67b0d2ba179e3af0e67d8'
+          $sha = '9aca2ea5d07adacb703c87cc35a3976526f02e9a'
           foreach ($p in 'src/htsbrowserlogin.h', 'tests/browserlogin/htsbrowserlogin_test.h',
                          'tests/browserlogin/blserver.py', 'tests/browserlogin/automation.js',
                          'tests/browserlogin/testcert.pem', 'tests/browserlogin/testkey.pem') {
@@ -845,6 +845,7 @@ jobs:
           # The shipped DLL serves the API and nothing else: no test table, no ABI 4 export.
           $hx = (& $env:DUMPBIN /exports $helper) -join "`n"
           if ($hx -notmatch '\bhts_browser_login_get\b') { $fail += 'WhttBrowserLogin.dll does not export hts_browser_login_get' }
+          if ($hx -notmatch '(?m)^\s*1 number of names') { $fail += 'WhttBrowserLogin.dll exports more than one name' }
           if ($hx -match 'hts_browser_login_get_test|WhttBrowserLogin(Abi|Run|Available)') { $fail += 'WhttBrowserLogin.dll exports a test or ABI 4 entry point' }
           if ($fail) { $fail | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
           Write-Host 'Windows 7 floor held: the helper carries EventSetInformation and the exe imports neither it nor the helper'

@@ -16,6 +16,7 @@ import threading
 import time
 import urllib.request
 from ctypes import wintypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ABI = 1
 NONE, DONE_BUTTON, DONE_WINDOW, DONE_HOST, DISCARDED, OK = 0, 1, 2, 3, 4, 5
@@ -155,6 +156,58 @@ TIMERPROC = ctypes.WINFUNCTYPE(
 user32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, TIMERPROC]
 user32.SetTimer.restype = ctypes.c_size_t
 user32.KillTimer.argtypes = [wintypes.HWND, ctypes.c_size_t]
+WM_ENABLE, WM_CLOSE, BM_CLICK = 0x000A, 0x0010, 0x00F5
+WS_POPUP, WS_VISIBLE, WS_OVERLAPPEDWINDOW = 0x80000000, 0x10000000, 0x00CF0000
+LRESULT = ctypes.c_ssize_t
+WNDPROC = ctypes.WINFUNCTYPE(
+    LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
+)
+
+
+class WndClass(ctypes.Structure):
+    _fields_ = [
+        ("style", wintypes.UINT),
+        ("lpfnWndProc", WNDPROC),
+        ("cbClsExtra", ctypes.c_int),
+        ("cbWndExtra", ctypes.c_int),
+        ("hInstance", wintypes.HINSTANCE),
+        ("hIcon", wintypes.HICON),
+        ("hCursor", wintypes.HANDLE),
+        ("hbrBackground", wintypes.HBRUSH),
+        ("lpszMenuName", wintypes.LPCWSTR),
+        ("lpszClassName", wintypes.LPCWSTR),
+    ]
+
+
+user32.RegisterClassW.argtypes = [ctypes.POINTER(WndClass)]
+user32.RegisterClassW.restype = wintypes.ATOM
+user32.CreateWindowExW.argtypes = [
+    wintypes.DWORD,
+    wintypes.LPCWSTR,
+    wintypes.LPCWSTR,
+    wintypes.DWORD,
+    ctypes.c_int,
+    ctypes.c_int,
+    ctypes.c_int,
+    ctypes.c_int,
+    wintypes.HWND,
+    wintypes.HMENU,
+    wintypes.HINSTANCE,
+    wintypes.LPVOID,
+]
+user32.CreateWindowExW.restype = wintypes.HWND
+user32.DefWindowProcW.argtypes = [
+    wintypes.HWND,
+    wintypes.UINT,
+    wintypes.WPARAM,
+    wintypes.LPARAM,
+]
+user32.DefWindowProcW.restype = LRESULT
+user32.IsWindowEnabled.argtypes = [wintypes.HWND]
+user32.EnableWindow.argtypes = [wintypes.HWND, wintypes.BOOL]
+user32.DestroyWindow.argtypes = [wintypes.HWND]
+kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+kernel32.GetModuleHandleW.restype = wintypes.HMODULE
 
 failures = []
 checks = 0
@@ -205,6 +258,8 @@ class Session:
         self.thread = threading.get_ident()
         self.callback_threads = set()
         self.inside = None  # set to a function to run inside on_open
+        self.clear_hook = None  # set to a function to run inside on_clear
+        self.stop_after = None  # on_cookie returns 0 once it holds this many
         self.keep = [
             EVENT_FN(self.on_open),
             CLEAR_FN(self.on_clear),
@@ -244,6 +299,8 @@ class Session:
         self.cleared = [
             (cookies[i].contents.name, cookies[i].contents.value) for i in range(count)
         ]
+        if self.clear_hook:
+            self.clear_hook()
 
     def on_page(self, _ctx, site):
         self.note("page")
@@ -271,7 +328,7 @@ class Session:
                 size=c.size,
             )
         )
-        return 1
+        return 0 if self.stop_after and len(self.cookies) >= self.stop_after else 1
 
     def on_finished(self, _ctx, _sid, result):
         self.note("finished")
@@ -284,18 +341,20 @@ class Session:
 class Tracer:
     def __init__(self):
         self.events = []
+        self.hook = None  # set to a function of the event to run inside on_trace
         self.fn = TRACE_FN(self.on_trace)
 
     def on_trace(self, _ctx, sid, event, url, status, detail):
-        self.events.append(
-            (
-                sid,
-                event,
-                url.decode() if url else None,
-                status,
-                detail.decode() if detail else None,
-            )
+        ev = (
+            sid,
+            event,
+            url.decode() if url else None,
+            status,
+            detail.decode() if detail else None,
         )
+        self.events.append(ev)
+        if self.hook:
+            self.hook(ev)
 
     def of(self, sid, event):
         return [e for e in self.events if e[0] == sid and e[1] == event]
@@ -404,6 +463,49 @@ class Driver:
     def own_root(self):
         return os.path.join(os.environ["LOCALAPPDATA"], "HTTrack", "browser-login")
 
+    def memory_folder(self):
+        return os.path.join(self.own_root(), "memory-%d" % os.getpid())
+
+    def kill_browsers(self):
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/IM", "msedgewebview2.exe"],
+            capture_output=True,
+        )
+
+    def click(self, sess, text):
+        hwnd = user32.FindWindowW(None, sess.title)
+        button = user32.FindWindowExW(hwnd, None, "Button", text)
+        check(bool(hwnd) and bool(button), "found the %s button" % text)
+        user32.PostMessageW(button, BM_CLICK, 0, 0)
+
+    def check_forget(self, r, profile, mode, folder, what):
+        """OK deletes the folder. DEFERRED lists it, and open() on it is BUSY."""
+        check(r in (OK, DEFERRED), "%s: %d" % (what, r))
+        if r == DEFERRED:
+            sess = Session("about:blank", profile, mode=mode)
+            sid, ro = self.open(sess)
+            check(sid == 0 and ro == BUSY, "%s: DEFERRED, open() is BUSY" % what)
+            if sid:
+                self.api.close(sid, DISCARD)
+                self.wait_end(sess)
+            pending = os.path.join(self.own_root(), "pending-delete.txt")
+            listed = []
+            if os.path.exists(pending):
+                with open(pending, encoding="utf-8") as f:
+                    listed = [line.strip().lower() for line in f]
+            check(
+                os.path.abspath(folder).lower() in listed,
+                "%s: DEFERRED, pending-delete lists it" % what,
+            )
+        elif r == OK:
+            check(not os.path.exists(folder), "%s: OK deleted the folder" % what)
+
+    def destroyed_after(self, n, detail):
+        return any(
+            e[1] == EV_PROFILE_DESTROYED and e[4] == detail
+            for e in self.tracer.events[n:]
+        )
+
     # ------------------------------------------------------------
 
     def basics(self):
@@ -415,8 +517,10 @@ class Driver:
             self.api.available(ver, 64) == 1 and ver.value, "available: %r" % ver.value
         )
         small = ctypes.create_string_buffer(4)
-        self.api.available(small, 4)
-        check(len(small.value) <= 3, "available cuts the version to fit")
+        check(
+            self.api.available(small, 4) == 1 and small.value == ver.value[:3],
+            "available cuts the version to fit: %r" % small.value,
+        )
 
         bad = Session("about:blank", None)
         bad.req.size = 8
@@ -464,8 +568,8 @@ class Driver:
             script=self.login_js,
             done=base + "/protected",
             ua="BLConformance/1.0",
-            width=900,
-            height=700,
+            width=800,
+            height=600,
         )
         sess = Session(base + "/protected", profile)
         r = self.api.run(ctypes.byref(sess.req))
@@ -484,7 +588,11 @@ class Driver:
             sess.callback_threads == {sess.thread}, "callbacks run on the open() thread"
         )
         check(sess.info.get("user-agent") == "BLConformance/1.0", "user_agent override")
-        check(sess.info.get("window-size") == "900x700", "fixed window size")
+        check(
+            sess.info.get("window-size") == "800x600",
+            "window-size is the configured web view size in logical pixels: %r"
+            % sess.info.get("window-size"),
+        )
         check(
             sess.info.get("final-url", "").startswith(base + "/protected"),
             "final-url: %r" % sess.info.get("final-url"),
@@ -551,6 +659,39 @@ class Driver:
         )
         return issued
 
+    def user_agent(self, profile):
+        """The user-agent on_info reports is the header the server received."""
+        got = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                got.append(self.headers.get("User-Agent"))
+                body = b"ua"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = "http://127.0.0.1:%d/ua" % srv.server_address[1]
+        try:
+            self.configure(ua="BLConformance/1.0", done=url)
+            sess = Session(url, profile)
+            r = self.api.run(ctypes.byref(sess.req))
+        finally:
+            srv.shutdown()
+        check(r == DONE_BUTTON, "user-agent run (got %d)" % r)
+        check(
+            got and got[0] == sess.info.get("user-agent") == "BLConformance/1.0",
+            "user-agent: the server got what on_info reports: %r / %r"
+            % (got[:1], sess.info.get("user-agent")),
+        )
+
     def host_only_domain(self, profile):
         """A Domain cookie on app.bl.localhost is a domain cookie: host_only 0."""
         self.reset()
@@ -575,24 +716,27 @@ class Driver:
         sid, r = self.open(sess)
         check(sid != 0 and r == OK, "open() returns an id")
         check(sess.events == [], "no callback inside open()")
-        sid2, r2 = self.open(Session(base + "/", profile))
+        other = Session(base + "/", profile)
+        sid2, r2 = self.open(other)
         check(sid2 > sid, "ids grow and are never reused")
         self.api.close(sid2, DISCARD)
         check(self.wait_nav(sess, base + "/protected"), "the page loads")
         check(sess.events[:1] == ["open"], "on_open comes at the first pump")
         self.shot(sess, "open-protected")
-        closer = {}
 
         def close_from_thread():
-            closer["thread"] = threading.get_ident()
             self.api.close(sid, HARVEST)
 
         t = threading.Thread(target=close_from_thread)
         t.start()
         t.join()
+        check(sess.result is None, "close() from another thread only posts")
         check(self.wait_end(sess), "close(HARVEST) from another thread ends it")
-        check(closer["thread"] != sess.thread, "close() ran on another thread")
         check(sess.result == DONE_HOST, "close(HARVEST) is DONE_HOST")
+        check(
+            self.wait_end(other) and other.result == DISCARDED,
+            "the second session ends DISCARDED (got %r)" % other.result,
+        )
         check(
             sess.callback_threads == {sess.thread}, "callbacks stay on the GUI thread"
         )
@@ -607,6 +751,16 @@ class Driver:
         check(self.wait_end(disc), "close(DISCARD) ends it")
         check(disc.result == DISCARDED, "close(DISCARD) is DISCARDED")
         check("cookie" not in disc.events, "DISCARDED delivers no cookie")
+
+        win = Session(base + "/protected", profile)
+        self.open(win)
+        self.wait_nav(win, base + "/protected")
+        user32.PostMessageW(user32.FindWindowW(None, win.title), WM_CLOSE, 0, 0)
+        check(self.wait_end(win), "WM_CLOSE ends it")
+        check(
+            win.result == DONE_WINDOW, "WM_CLOSE is DONE_WINDOW (got %r)" % win.result
+        )
+        check(win.named("sid"), "WM_CLOSE harvests")
 
     def busy(self, profile):
         """Pumping calls from callbacks, and a second pumping call, answer BUSY."""
@@ -629,6 +783,58 @@ class Driver:
         for k in ("run", "cookies", "forget", "configure", "screenshot"):
             check(seen.get(k) == BUSY, "%s from a callback is BUSY" % k)
         check(r == DONE_HOST, "close() from on_open ends the run (got %d)" % r)
+
+        # The same from an on_open of a plain open(), where nothing else pumps.
+        seen.clear()
+        sess = Session(base + "/protected", profile)
+        sess.inside = inside
+        self.open(sess)
+        check(self.wait_end(sess), "plain open(): close() from on_open ends it")
+        for k in ("run", "cookies", "forget", "configure", "screenshot"):
+            check(seen.get(k) == BUSY, "%s from a plain open()'s on_open is BUSY" % k)
+
+        # open() from a callback is allowed, on_cookie of cookies() included.
+        opened = {}
+
+        def take(_ctx, _c):
+            if "r" not in opened:
+                opened["sess"] = Session("about:blank", profile)
+                opened["id"], opened["r"] = self.open(opened["sess"])
+            return 1
+
+        fn = COOKIE_FN(take)
+        r = self.api.cookies(b(profile), KEEP, fn, None)
+        check(
+            r == OK and opened.get("r") == OK and opened.get("id"),
+            "open() from cookies()'s on_cookie is allowed: %r" % opened.get("r"),
+        )
+        if opened.get("id"):
+            self.api.close(opened["id"], DISCARD)
+            check(self.wait_end(opened["sess"]), "that session ends")
+
+        # ... but not from an on_trace running inside open().
+        got = {}
+
+        def hook(ev):
+            if ev[1] == EV_OPEN and "r" not in got:
+                got["sess"] = Session("about:blank", profile)
+                got["id"], got["r"] = self.open(got["sess"])
+
+        outer = Session("about:blank", profile)
+        self.tracer.hook = hook
+        try:
+            oid, _ = self.open(outer)
+        finally:
+            self.tracer.hook = None
+        check(
+            got.get("id") == 0 and got.get("r") == BUSY,
+            "open() from an on_trace inside open() is BUSY: %r" % got.get("r"),
+        )
+        if got.get("id"):
+            self.api.close(got["id"], DISCARD)
+            self.wait_end(got["sess"])
+        self.api.close(oid, DISCARD)
+        check(self.wait_end(outer), "the outer session ends")
 
         # A timer is no callback, so this is a second pumping call during run().
         sess = Session(base + "/protected", profile)
@@ -656,12 +862,93 @@ class Driver:
         sess = Session("about:blank", profile)
 
         def other_thread():
-            result["r"] = self.api.open(ctypes.byref(sess.req), None)
+            out = I32(-1)
+            result["id"] = self.api.open(ctypes.byref(sess.req), ctypes.byref(out))
+            result["r"] = out.value
 
         t = threading.Thread(target=other_thread)
         t.start()
         t.join()
-        check(result["r"] == 0, "open() from another thread is refused")
+        check(
+            result["id"] == 0 and result["r"] == BUSY,
+            "open() from another thread is BUSY (got %r)" % result["r"],
+        )
+
+    def parent(self, profile):
+        """A session disables its parent, and its end enables it again.
+
+        A host window open on the parent keeps it disabled, and the end sequence
+        counts as a callback for the parent's own window procedure."""
+        self.configure()
+        enabled = []
+
+        @WNDPROC
+        def proc(hwnd, msg, wparam, lparam):
+            if msg == WM_ENABLE and wparam:
+                enabled.append(self.read_cookies(profile, KEEP)[0])
+            return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+        self._parent_proc = proc
+        inst = kernel32.GetModuleHandleW(None)
+        wc = WndClass()
+        wc.lpfnWndProc = proc
+        wc.hInstance = inst
+        wc.lpszClassName = "BLConformanceParent"
+        user32.RegisterClassW(ctypes.byref(wc))
+        parent = user32.CreateWindowExW(
+            0,
+            "BLConformanceParent",
+            "bl-parent",
+            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+            0,
+            0,
+            400,
+            300,
+            None,
+            None,
+            inst,
+            None,
+        )
+        if not check(bool(parent), "made a parent window"):
+            return
+        sess = Session("about:blank", profile)
+        sess.req.parent = parent
+        sid, _ = self.open(sess)
+        check(sid and not user32.IsWindowEnabled(parent), "open() disables the parent")
+        self.api.close(sid, DISCARD)
+        check(self.wait_end(sess), "parent: the session ends")
+        check(user32.IsWindowEnabled(parent), "the end enables the parent")
+        check(
+            enabled == [BUSY],
+            "cookies() from the parent's WM_ENABLE in the end is BUSY: %r" % enabled,
+        )
+
+        sess = Session("about:blank", profile)
+        sess.req.parent = parent
+        sid, _ = self.open(sess)
+        popup = user32.CreateWindowExW(
+            0,
+            "STATIC",
+            "",
+            WS_POPUP | WS_VISIBLE,
+            0,
+            0,
+            80,
+            40,
+            parent,
+            None,
+            inst,
+            None,
+        )
+        self.api.close(sid, DISCARD)
+        check(self.wait_end(sess), "parent: the second session ends")
+        check(
+            not user32.IsWindowEnabled(parent),
+            "a host window without a caption keeps the parent disabled",
+        )
+        user32.DestroyWindow(popup)
+        user32.EnableWindow(parent, True)
+        user32.DestroyWindow(parent)
 
     def clear(self, profile):
         """Clear: on_clear with the cookies, a wipe, then the page reloads signed out.
@@ -675,10 +962,7 @@ class Driver:
         sid, _ = self.open(sess)
         check(self.wait_nav(sess, base + "/protected"), "signed in")
         issued = self.state()["issued"][-1]["cookies"]
-        hwnd = user32.FindWindowW(None, sess.title)
-        button = user32.FindWindowExW(hwnd, None, "Button", "Clear login")
-        check(bool(hwnd) and bool(button), "found the Clear button")
-        user32.PostMessageW(button, 0x00F5, 0, 0)  # BM_CLICK
+        self.click(sess, "Clear login")
         check(pump_until(lambda: self.tracer.of(sid, EV_CLEAR), 30), "trace: CLEAR")
         check(sess.cleared is not None, "on_clear ran")
         names = dict((n.decode(), v.decode()) for n, v in sess.cleared or [])
@@ -738,64 +1022,148 @@ class Driver:
         return found
 
     def storage_session(self, profile, mode):
-        """Log in, write a storage marker, and return the secrets the browser holds."""
+        """Log in, have the page store a marker, and return the marker."""
         self.reset()
         base = self.srv["https_localhost"]
         js = (
             "if (location.pathname === '/protected')\n"
             "  location.href = '/storage?set=1';\n" + self.login_js
         )
-        self.configure(script=js, done=base + "/storage")
+        self.configure(script=js)
         sess = Session(base + "/protected", profile, mode=mode)
-        r = self.api.run(ctypes.byref(sess.req))
-        check(r == DONE_BUTTON, "storage login, mode %d (got %d)" % (mode, r))
+        sid, _ = self.open(sess)
+        poll = {"next": 0}
+
+        def reported():
+            if time.time() < poll["next"]:
+                return False
+            poll["next"] = time.time() + 0.5
+            return bool(self.state()["storage_seen"])
+
+        pump_until(reported, 60)
+        self.api.close(sid, HARVEST)
+        check(self.wait_end(sess), "storage session ends, mode %d" % mode)
+        check(sess.result == DONE_HOST, "storage harvest, mode %d" % mode)
         st = self.state()
-        secrets = []
-        if st["issued"]:
-            secrets += [v for v in st["issued"][-1]["cookies"].values() if v]
-        if st["storage_marker"]:
-            secrets.append(str(st["storage_marker"]))
-        return sess, secrets, st["storage_marker"]
+        check(
+            (st["storage_seen"] or {}).get("status") == "PRESENT",
+            "mode %d: the page stored the marker: %r" % (mode, st["storage_seen"]),
+        )
+        return sess, st["storage_marker"]
 
     def memory(self):
         keep_dir = os.path.join(self.tmp, "keep-control")
-        _sess, secrets, marker = self.storage_session(keep_dir, KEEP)
+        _sess, marker = self.storage_session(keep_dir, KEEP)
         check(marker, "the server issued a storage marker")
         found = set()
-        end = time.time() + 30
-        while marker and str(marker) not in found and time.time() < end:
+        start = time.time()
+        while marker and not found and time.time() < start + 30:
             pump_until(lambda: False, 1)
-            found = self.scan(keep_dir, secrets)
-        check(
-            marker and str(marker) in found,
-            "positive control: KEEP writes the marker to disk (%d found)" % len(found),
-        )
+            found = self.scan(keep_dir, [str(marker)])
+        took = time.time() - start
+        check(found, "positive control: KEEP writes the storage marker to disk")
 
         name = "conformance-memory"
-        sess, secrets, marker = self.storage_session(name, MEMORY)
+        sess, marker = self.storage_session(name, MEMORY)
         check(sess.named("persist"), "MEMORY: login cookies harvested")
         r, got = self.read_cookies(name, MEMORY)
         check(
-            r == OK and dict(got).get("persist") == sess.named("persist")[0]["value"],
+            r == OK
+            and sess.named("persist")
+            and dict(got).get("persist") == sess.named("persist")[0]["value"],
             "MEMORY: cookies() reads the profile with no window",
         )
-        pump_until(lambda: False, 3)
-        leaked = self.scan(self.own_root(), secrets)
-        check(not leaked, "MEMORY: no cookie value or marker on disk: %r" % leaked)
-        r = self.api.forget(name.encode(), MEMORY, 5000)
-        check(r in (OK, DEFERRED), "forget(MEMORY): %d" % r)
+        leaked = set()
+        start = time.time()
+        while marker and not leaked and time.time() < start + max(2 * took, 5):
+            pump_until(lambda: False, 1)
+            leaked = self.scan(self.own_root(), [str(marker)])
+        check(marker and not leaked, "MEMORY: the storage marker never reaches disk")
+        n = len(self.tracer.events)
+        r = self.api.forget(name.encode(), MEMORY, 10000)
+        self.check_forget(r, name, MEMORY, self.memory_folder(), "forget(MEMORY)")
+        check(self.destroyed_after(n, name), "trace: PROFILE_DESTROYED %s" % name)
         r, got = self.read_cookies(name, MEMORY)
         check(r == OK and not got, "MEMORY: nothing left after forget()")
+
+    def memory_keeper_gone(self):
+        """A MEMORY profile whose browser died with no window open starts a new one."""
+        name = "conformance-keeper"
+        base = self.srv["https_localhost"]
+        self.reset()
+        self.configure(script=self.login_js, done=base + "/protected")
+        sess = Session(base + "/protected", name, mode=MEMORY)
+        r = self.api.run(ctypes.byref(sess.req))
+        check(r == DONE_BUTTON, "keeper: login (got %d)" % r)
+        self.kill_browsers()
+        pump_until(lambda: False, 5)
+        r, _got = self.read_cookies(name, MEMORY)
+        check(r == OK, "keeper gone: cookies() is OK (got %d)" % r)
+        self.configure()
+        again = Session(base + "/", name, mode=MEMORY)
+        sid, r = self.open(again)
         check(
-            any(e[1] == EV_PROFILE_DESTROYED for e in self.tracer.events),
-            "trace: PROFILE_DESTROYED",
+            self.wait_nav(again, base, 30), "keeper gone: open() starts a new browser"
         )
+        self.api.close(sid, DISCARD)
+        check(self.wait_end(again), "keeper gone: the session ends")
+        check(
+            again.result == DISCARDED, "keeper gone: DISCARDED (got %r)" % again.result
+        )
+        r = self.api.forget(name.encode(), MEMORY, 10000)
+        self.check_forget(r, name, MEMORY, self.memory_folder(), "forget(keeper)")
+
+    def fresh(self, profile):
+        """FRESH empties the profile before the window opens."""
+        r, got = self.read_cookies(profile, KEEP)
+        check(
+            r == OK and "persist" in dict(got), "FRESH: the KEEP profile is signed in"
+        )
+        base = self.srv["https_localhost"]
+        self.configure()
+        sess = Session(base + "/protected", profile, mode=FRESH)
+        sid, _ = self.open(sess)
+        check(self.wait_nav(sess, base + "/login"), "FRESH: the page asks for a login")
+        self.api.close(sid, HARVEST)
+        check(self.wait_end(sess) and sess.result == DONE_HOST, "FRESH: harvest ends")
+        check(not sess.named("persist"), "FRESH: the KEEP login cookie is gone")
+
+    def null_profile(self):
+        """Two sessions with a NULL profile share the backend's default."""
+        self.reset()
+        base = self.srv["https_localhost"]
+        self.configure(script=self.login_js, done=base + "/protected")
+        first = Session(base + "/protected", None)
+        r = self.api.run(ctypes.byref(first.req))
+        check(r == DONE_BUTTON, "NULL profile: login (got %d)" % r)
+        self.configure()
+        # Session cookies end with the browser, so the persistent one shows the sharing.
+        second = Session(base + "/", None)
+        sid, _ = self.open(second)
+        check(self.wait_nav(second, base), "NULL profile: a second session loads")
+        self.api.close(sid, HARVEST)
+        check(self.wait_end(second) and second.result == DONE_HOST, "NULL: harvest")
+        mine, theirs = first.named("persist"), second.named("persist")
+        check(
+            mine and theirs and mine[0]["value"] == theirs[0]["value"],
+            "NULL profile: the second session has the first one's login cookie",
+        )
+        check(self.state()["logins"] == 1, "NULL profile: no second login")
+        third = Session(base + "/", None)
+        third.stop_after = 1
+        tid, _ = self.open(third)
+        self.wait_nav(third, base)
+        self.api.close(tid, HARVEST)
+        check(self.wait_end(third) and third.result == DONE_HOST, "NULL: third harvest")
+        check(len(third.cookies) == 1, "on_cookie returning 0 takes no more")
+        r = self.api.forget(None, KEEP, 10000)
+        check(r in (OK, DEFERRED), "forget(NULL): %d" % r)
 
     def forget_keep(self, profile):
+        n = len(self.tracer.events)
         r = self.api.forget(profile.encode(), KEEP, 10000)
-        check(r in (OK, DEFERRED), "forget(KEEP): %d" % r)
-        if r == OK:
-            check(not os.path.exists(profile), "forget(KEEP) deleted the folder")
+        self.check_forget(r, profile, KEEP, profile, "forget(KEEP)")
+        check(self.destroyed_after(n, profile), "trace: PROFILE_DESTROYED %s" % profile)
 
     def no_browser(self):
         path = os.path.join(self.tmp, "a-file")
@@ -815,29 +1183,64 @@ class Driver:
         sess = Session(base + "/", profile)
         self.open(sess)
         check(self.wait_nav(sess, base), "gone: page loads")
-        subprocess.run(
-            ["taskkill", "/F", "/T", "/IM", "msedgewebview2.exe"],
-            capture_output=True,
-        )
+        self.kill_browsers()
         check(self.wait_end(sess, 30), "gone: the session ends")
         check(sess.result == BROWSER_GONE, "killed browser is BROWSER_GONE")
+        check(
+            sess.info.get("final-url", "").startswith(base),
+            "BROWSER_GONE still reports the final-url: %r" % sess.info.get("final-url"),
+        )
         check("cookie" not in sess.events, "BROWSER_GONE delivers no cookie")
         check(sess.events[-1] == "finished", "BROWSER_GONE still ends in on_finished")
+
+    def clear_then_gone(self, profile):
+        """A browser that dies during Clear does not keep the profile locked."""
+        base = self.srv["https_localhost"]
+        self.reset()
+        self.configure(script=self.login_js)
+        sess = Session(base + "/protected", profile)
+        sess.clear_hook = self.kill_browsers
+        sid, _ = self.open(sess)
+        check(self.wait_nav(sess, base + "/protected"), "clear-gone: signed in")
+        self.click(sess, "Clear login")
+        check(self.wait_end(sess, 30), "clear-gone: the session ends")
+        check(
+            sess.result == BROWSER_GONE,
+            "clear-gone: BROWSER_GONE (got %r)" % sess.result,
+        )
+        after = Session(base + "/protected", profile)
+        aid, _ = self.open(after)
+        check(
+            self.wait_nav(after, base + "/protected"), "clear-gone: a new session loads"
+        )
+        self.api.close(aid, HARVEST)
+        check(self.wait_end(after, 30), "clear-gone: the new session ends")
+        check(
+            after.result == DONE_HOST,
+            "clear-gone: its harvest does not wait for the dead wipe (got %r)"
+            % after.result,
+        )
 
     def run(self):
         profile = os.path.join(self.tmp, "keep")
         steps = [
             ("basics", self.basics),
             ("login", lambda: self.login_run(profile)),
+            ("user-agent", lambda: self.user_agent(os.path.join(self.tmp, "ua"))),
             ("host-only", lambda: self.host_only_domain(os.path.join(self.tmp, "bl"))),
             ("open/close", lambda: self.open_close(profile)),
             ("busy", lambda: self.busy(profile)),
+            ("parent", lambda: self.parent(profile)),
             ("clear", lambda: self.clear(profile)),
             ("crash", lambda: self.crash(os.path.join(self.tmp, "crash"))),
+            ("fresh", lambda: self.fresh(profile)),
+            ("null-profile", self.null_profile),
             ("memory", self.memory),
+            ("memory-keeper", self.memory_keeper_gone),
             ("forget", lambda: self.forget_keep(profile)),
             ("no-browser", self.no_browser),
             ("gone", lambda: self.browser_gone(os.path.join(self.tmp, "gone"))),
+            ("clear-gone", lambda: self.clear_then_gone(os.path.join(self.tmp, "cg"))),
         ]
         for name, step in steps:
             print("== %s" % name, flush=True)
