@@ -516,21 +516,6 @@ jobs:
           ref: ${{ vars.HTTRACK_ENGINE_REF }}
           path: httrack
 
-      # TEMPORARY until the engine pin includes httrack #2952: delete before merge.
-      - name: Fetch the browser-login headers from httrack #2952 (TEMPORARY)
-        shell: pwsh
-        run: |
-          $sha = '9aca2ea5d07adacb703c87cc35a3976526f02e9a'
-          foreach ($p in 'src/htsbrowserlogin.h', 'tests/browserlogin/htsbrowserlogin_test.h',
-                         'tests/browserlogin/blserver.py', 'tests/browserlogin/automation.js',
-                         'tests/browserlogin/testcert.pem', 'tests/browserlogin/testkey.pem') {
-            $dst = Join-Path httrack $p
-            if (Test-Path $dst) { continue }
-            New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
-            Invoke-WebRequest "https://raw.githubusercontent.com/xroche/httrack/$sha/$p" -OutFile $dst
-            Write-Host "fetched $p from $sha"
-          }
-
       - name: Locate MSBuild
         shell: pwsh
         run: |
@@ -611,21 +596,6 @@ jobs:
           ref: ${{ vars.HTTRACK_ENGINE_REF }}
           path: httrack
           submodules: recursive
-
-      # TEMPORARY until the engine pin includes httrack #2952: delete before merge.
-      - name: Fetch the browser-login headers from httrack #2952 (TEMPORARY)
-        shell: pwsh
-        run: |
-          $sha = '9aca2ea5d07adacb703c87cc35a3976526f02e9a'
-          foreach ($p in 'src/htsbrowserlogin.h', 'tests/browserlogin/htsbrowserlogin_test.h',
-                         'tests/browserlogin/blserver.py', 'tests/browserlogin/automation.js',
-                         'tests/browserlogin/testcert.pem', 'tests/browserlogin/testkey.pem') {
-            $dst = Join-Path httrack $p
-            if (Test-Path $dst) { continue }
-            New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
-            Invoke-WebRequest "https://raw.githubusercontent.com/xroche/httrack/$sha/$p" -OutFile $dst
-            Write-Host "fetched $p from $sha"
-          }
 
       # Same reason as the anchors below: the engine is unpinned, so a translator's edit
       # upstream reaches the title bar here with nothing in between.
