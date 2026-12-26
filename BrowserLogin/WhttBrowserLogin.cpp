@@ -2669,6 +2669,8 @@ static int32_t HTS_BL_CALL apiForget(const char *profile, int32_t profile_mode, 
         shared = true;
     }
     if (!shared) {
+      /* Nobody keeps the browser now, and its exit handlers are about to go. */
+      wipesDied(key, false);
       g_envs.erase(lowerKey(folder));
       gone = deleteWithin(folder, wait_ms);
     }

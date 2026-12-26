@@ -1347,6 +1347,7 @@ class Driver:
         )
         check(not sess.named("persist"), "fresh-closed: the harvest has no old login")
         r, got = self.read_cookies(profile, KEEP)
+        check(r == OK, "fresh-closed: cookies() after (got %d)" % r)
         check("persist" not in dict(got), "fresh-closed: the profile was wiped")
 
     def pinned(self):
