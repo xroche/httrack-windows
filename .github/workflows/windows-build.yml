@@ -520,7 +520,7 @@ jobs:
       - name: Fetch the browser-login headers from httrack #2952 (TEMPORARY)
         shell: pwsh
         run: |
-          $sha = 'c27224698cd5d34d6bb67b0d2ba179e3af0e67d8'
+          $sha = '9aca2ea5d07adacb703c87cc35a3976526f02e9a'
           foreach ($p in 'src/htsbrowserlogin.h', 'tests/browserlogin/htsbrowserlogin_test.h',
                          'tests/browserlogin/blserver.py', 'tests/browserlogin/automation.js',
                          'tests/browserlogin/testcert.pem', 'tests/browserlogin/testkey.pem') {
@@ -616,7 +616,7 @@ jobs:
       - name: Fetch the browser-login headers from httrack #2952 (TEMPORARY)
         shell: pwsh
         run: |
-          $sha = 'c27224698cd5d34d6bb67b0d2ba179e3af0e67d8'
+          $sha = '9aca2ea5d07adacb703c87cc35a3976526f02e9a'
           foreach ($p in 'src/htsbrowserlogin.h', 'tests/browserlogin/htsbrowserlogin_test.h',
                          'tests/browserlogin/blserver.py', 'tests/browserlogin/automation.js',
                          'tests/browserlogin/testcert.pem', 'tests/browserlogin/testkey.pem') {

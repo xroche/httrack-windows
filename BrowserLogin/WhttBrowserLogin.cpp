@@ -174,6 +174,7 @@ struct Session {
   std::deque<std::function<void()> > hostCalls; /* callbacks waiting for the host loop */
 
   std::string userAgent, finalUrl, windowSize, statusText;
+  std::string lastSource; /* the page shown, for a final-url the dead browser cannot give */
   std::vector<std::string> pages;
   std::map<UINT64, std::string> opening;
   std::vector<BlCookie> cookies;
@@ -975,6 +976,31 @@ static hts_browser_login_cookie cookieView(const BlCookie &c) {
 /* Session end                                                  */
 /* ------------------------------------------------------------ */
 
+static int scaled(const Session *s, int px) {
+  return MulDiv(px, s->dpi, 96);
+}
+
+/* The DPI that sizes mean logical pixels against: 96 before Windows 10. */
+static int windowDpi(HWND window) {
+  typedef UINT(WINAPI * dpi_fn)(HWND);
+  static const dpi_fn forWindow =
+    (dpi_fn) (void *) GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow");
+  const UINT dpi = forWindow != NULL && window != NULL ? forWindow(window) : 0;
+
+  return dpi > 0 ? (int) dpi : 96;
+}
+
+/* Where the web view starts, below our controls and the status line when it shows. */
+static int viewTop(const Session *s) {
+  const int pad = scaled(s, 6);
+  const int row = scaled(s, 24);
+  int top = pad + row + pad;
+
+  if (s->status != NULL && (GetWindowLongW(s->status, GWL_STYLE) & WS_VISIBLE) != 0)
+    top += row + pad;
+  return top;
+}
+
 static bool isHarvest(int32_t result) {
   return result == HTS_BL_RESULT_DONE_BUTTON || result == HTS_BL_RESULT_DONE_WINDOW
          || result == HTS_BL_RESULT_DONE_HOST;
@@ -1098,10 +1124,13 @@ static void requestEnd(const std::shared_ptr<Session> &s, int32_t result) {
 
   RECT rc;
 
-  if (s->frame != NULL && GetWindowRect(s->frame, &rc)) {
+  if (s->frame != NULL && GetClientRect(s->frame, &rc)) {
+    const int dpi = windowDpi(s->frame);
+    const int top = viewTop(s);
     char size[64];
-    snprintf(size, sizeof(size), "%ldx%ld", (long) (rc.right - rc.left),
-             (long) (rc.bottom - rc.top));
+
+    snprintf(size, sizeof(size), "%dx%d", MulDiv(rc.right, 96, dpi),
+             MulDiv(rc.bottom > top ? rc.bottom - top : 0, 96, dpi));
     s->windowSize = size;
   }
   if (s->webview) {
@@ -1109,6 +1138,8 @@ static void requestEnd(const std::shared_ptr<Session> &s, int32_t result) {
     if (SUCCEEDED(s->webview->get_Source(&here)))
       s->finalUrl = takeString(here);
   }
+  if (s->finalUrl.empty())
+    s->finalUrl = s->lastSource;
   if (s->frame != NULL)
     ShowWindow(s->frame, SW_HIDE);
   if (!wantCookies) {
@@ -1293,10 +1324,6 @@ static void checkDeadlines(void) {
 /* The window                                                   */
 /* ------------------------------------------------------------ */
 
-static int scaled(const Session *s, int px) {
-  return MulDiv(px, s->dpi, 96);
-}
-
 static const std::string &textOf(const Session *s, int index) {
   return s->texts[index];
 }
@@ -1323,12 +1350,10 @@ static void layoutWindow(Session *s) {
   if (x + button - pad > 0)
     MoveWindow(s->address, pad, pad, x + button - pad, row, TRUE);
 
-  int top = pad + row + pad;
+  const int top = viewTop(s);
 
-  if (s->status != NULL && (GetWindowLongW(s->status, GWL_STYLE) & WS_VISIBLE) != 0) {
-    MoveWindow(s->status, pad, top, width - 2 * pad, row, TRUE);
-    top += row + pad;
-  }
+  if (s->status != NULL && (GetWindowLongW(s->status, GWL_STYLE) & WS_VISIBLE) != 0)
+    MoveWindow(s->status, pad, pad + row + pad, width - 2 * pad, row, TRUE);
   if (s->controller) {
     RECT view = rc;
 
@@ -1625,10 +1650,32 @@ static void placeOnOwner(HWND owner, int width, int height, int *x, int *y) {
     *y = 0;
 }
 
+/* Sizes S's frame so its web view gets VIEWW x VIEWH logical pixels, centred on the owner.
+   CLAMP keeps it within the work area. */
+static void sizeFrame(Session *s, int viewW, int viewH, bool clamp) {
+  RECT outer, inner, work;
+  int x, y;
+
+  if (!GetWindowRect(s->frame, &outer) || !GetClientRect(s->frame, &inner))
+    return;
+
+  const int dpi = windowDpi(s->frame);
+  int width = MulDiv(viewW, dpi, 96) + (outer.right - outer.left) - inner.right;
+  int height = MulDiv(viewH, dpi, 96) + viewTop(s) + (outer.bottom - outer.top) - inner.bottom;
+
+  if (clamp && SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) {
+    if (width > work.right - work.left)
+      width = work.right - work.left;
+    if (height > work.bottom - work.top)
+      height = work.bottom - work.top;
+  }
+  placeOnOwner(s->parent, width, height, &x, &y);
+  SetWindowPos(s->frame, NULL, x, y, width, height,
+               SWP_NOZORDER | SWP_NOACTIVATE | (x == CW_USEDEFAULT ? SWP_NOMOVE : 0));
+}
+
 static bool createFrame(Session *s) {
   NONCLIENTMETRICSW metrics;
-  int width, height, x, y;
-  RECT work;
 
   memset(&metrics, 0, sizeof(metrics));
   metrics.cbSize = sizeof(metrics);
@@ -1641,22 +1688,8 @@ static bool createFrame(Session *s) {
   if (screen != NULL)
     ReleaseDC(NULL, screen);
 
-  if (g_cfg.width > 0 && g_cfg.height > 0) {
-    width = g_cfg.width;
-    height = g_cfg.height;
-  } else {
-    width = s->width > 0 ? s->width : scaled(s, 1024);
-    height = s->height > 0 ? s->height : scaled(s, 760);
-    if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) {
-      if (width > work.right - work.left)
-        width = work.right - work.left;
-      if (height > work.bottom - work.top)
-        height = work.bottom - work.top;
-    }
-  }
-  placeOnOwner(s->parent, width, height, &x, &y);
   s->frame = CreateWindowExW(0, BL_FRAME_CLASS, wideOf(textOf(s, HTS_BL_TEXT_TITLE)).c_str(),
-                             WS_OVERLAPPEDWINDOW, x, y, width, height, s->parent, NULL,
+                             WS_OVERLAPPEDWINDOW, 0, 0, 640, 480, s->parent, NULL,
                              BL_INSTANCE, s);
   if (s->frame == NULL)
     return false;
@@ -1674,6 +1707,10 @@ static bool createFrame(Session *s) {
   s->status = makeChild(s, L"STATIC", std::string(), SS_LEFTNOWORDWRAP | SS_NOPREFIX,
                         BL_ID_STATUS);
   setStatus(s, textOf(s, HTS_BL_TEXT_MESSAGE));
+  if (g_cfg.width > 0 && g_cfg.height > 0)
+    sizeFrame(s, g_cfg.width, g_cfg.height, false);
+  else
+    sizeFrame(s, s->width > 0 ? s->width : 1024, s->height > 0 ? s->height : 700, true);
   layoutWindow(s);
   ShowWindow(s->frame, SW_SHOW);
   UpdateWindow(s->frame);
@@ -1867,8 +1904,11 @@ static void watchBrowser(const std::shared_ptr<Session> &s) {
         const std::shared_ptr<Session> s = findSession(id);
         LPWSTR uri = NULL;
 
-        if (s && s->address != NULL && SUCCEEDED(sender->get_Source(&uri)) && uri != NULL)
-          SetWindowTextW(s->address, uri);
+        if (s && SUCCEEDED(sender->get_Source(&uri)) && uri != NULL) {
+          s->lastSource = utf8Of(uri);
+          if (s->address != NULL)
+            SetWindowTextW(s->address, uri);
+        }
         if (uri != NULL)
           CoTaskMemFree(uri);
         return S_OK;

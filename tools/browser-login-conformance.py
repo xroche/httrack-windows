@@ -568,8 +568,8 @@ class Driver:
             script=self.login_js,
             done=base + "/protected",
             ua="BLConformance/1.0",
-            width=900,
-            height=700,
+            width=800,
+            height=600,
         )
         sess = Session(base + "/protected", profile)
         r = self.api.run(ctypes.byref(sess.req))
@@ -588,7 +588,11 @@ class Driver:
             sess.callback_threads == {sess.thread}, "callbacks run on the open() thread"
         )
         check(sess.info.get("user-agent") == "BLConformance/1.0", "user_agent override")
-        check(sess.info.get("window-size") == "900x700", "fixed window size")
+        check(
+            sess.info.get("window-size") == "800x600",
+            "window-size is the configured web view size in logical pixels: %r"
+            % sess.info.get("window-size"),
+        )
         check(
             sess.info.get("final-url", "").startswith(base + "/protected"),
             "final-url: %r" % sess.info.get("final-url"),
@@ -1182,6 +1186,10 @@ class Driver:
         self.kill_browsers()
         check(self.wait_end(sess, 30), "gone: the session ends")
         check(sess.result == BROWSER_GONE, "killed browser is BROWSER_GONE")
+        check(
+            sess.info.get("final-url", "").startswith(base),
+            "BROWSER_GONE still reports the final-url: %r" % sess.info.get("final-url"),
+        )
         check("cookie" not in sess.events, "BROWSER_GONE delivers no cookie")
         check(sess.events[-1] == "finished", "BROWSER_GONE still ends in on_finished")
 
