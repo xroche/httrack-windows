@@ -1586,6 +1586,10 @@ jobs:
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the browser-login path checks did not run every case'
           }
+          if ("$so" -notmatch 'browser login host ok on 28 checks') {
+            Write-Host "--- selftest stdout ---`n$so"
+            throw 'the browser-login host checks did not run every case'
+          }
           # That line reports what our own DLL found, so a probe that always answered "none"
           # would agree with itself and pass. Ask Windows the same question through the
           # registry value Microsoft documents for detecting the runtime.

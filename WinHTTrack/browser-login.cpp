@@ -50,6 +50,13 @@ static BOOL asked = FALSE;
 static BrowserLoginState state = BrowserLoginMissing;
 static const hts_browser_login_api *api = NULL;
 
+/* Can this program call through TABLE? */
+static BOOL tableUsable(const hts_browser_login_api *table) {
+  return table != NULL && table->abi == HTS_BROWSER_LOGIN_ABI
+         && table->size >= HTS_BL_API_SIZE_1 && table->available != NULL
+         && table->run != NULL && table->close != NULL && table->forget != NULL;
+}
+
 /* Fills api on BrowserLoginReady and leaves it alone otherwise. */
 static BrowserLoginState loadHelper(void) {
   char path[MAX_PATH];
@@ -81,7 +88,7 @@ static BrowserLoginState loadHelper(void) {
   }
   /* A DLL and an exe from two builds would otherwise call through a table that moved. */
   const hts_browser_login_api *const table = get(HTS_BROWSER_LOGIN_ABI);
-  if (table == NULL || table->abi != HTS_BROWSER_LOGIN_ABI || table->size < HTS_BL_API_SIZE_1) {
+  if (!tableUsable(table)) {
     FreeLibrary(dll);
     return BrowserLoginWrongAbi;
   }
@@ -123,15 +130,20 @@ BOOL browserLoginRuntime(char *version, size_t version_size) {
   return api->available(version, version_size) ? TRUE : FALSE;
 }
 
-/* What one run() hands back through its callbacks, in UTF-8. */
+/* The one session open on our side, from on_open to on_finished, and how many pumping
+   calls and login dialogs are running. Only the UI thread touches them. */
+static hts_browser_login_id openId = 0;
+static int pumping = 0;
+static int dialogs = 0;
+
+/* What one run() hands back. The caller gets it only for a result that harvested. */
 struct RunState {
-  BrowserLoginHarvest *harvest;
+  BrowserLoginHarvest got;
   CStringA agent, landed;
 };
 
 /* Takes one cookie out of the DLL. */
 static int32_t HTS_BL_CALL takeCookie(void *ctx, const hts_browser_login_cookie *cookie) {
-  BrowserLoginHarvest *const harvest = ((RunState *) ctx)->harvest;
   CookieRecord record;
 
   record.name = cookie->name;
@@ -140,13 +152,13 @@ static int32_t HTS_BL_CALL takeCookie(void *ctx, const hts_browser_login_cookie 
   record.path = cookie->path;
   record.secure = cookie->secure ? TRUE : FALSE;
   record.expires = (double) cookie->expires;
-  harvest->cookies.Add(record);
+  ((RunState *) ctx)->got.cookies.Add(record);
   return 1;
 }
 
 /* Takes the scheme, host and port of one site that answered the browser. */
 static int32_t HTS_BL_CALL takePage(void *ctx, const char *site) {
-  ((RunState *) ctx)->harvest->pages.Add(CString(site));
+  ((RunState *) ctx)->got.pages.Add(CString(site));
   return 1;
 }
 
@@ -159,8 +171,13 @@ static void HTS_BL_CALL takeInfo(void *ctx, const char *key, const char *value) 
     run->landed = value;
 }
 
-/* run() returns the result itself, so nothing is left to do here. */
+static void HTS_BL_CALL takeOpen(void *, hts_browser_login_id id) {
+  openId = id;
+}
+
+/* run() returns the result itself, so only the open session is left to forget. */
 static void HTS_BL_CALL takeFinished(void *, hts_browser_login_id, int32_t) {
+  openId = 0;
 }
 
 // see browser-login.h
@@ -184,13 +201,15 @@ int32_t browserLoginRun(HWND parent, const CString &url, const CString &profile,
 
   if (browserLoginLoad() != BrowserLoginReady)
     return HTS_BL_RESULT_NO_BROWSER;
+  /* One pumping call at a time, and a nested one would lose the open session's id. */
+  if (pumping > 0)
+    return HTS_BL_RESULT_BUSY;
 
   texts[HTS_BL_TEXT_TITLE] = wantTitle.IsEmpty() ? "WinHTTrack - log in with a browser"
                                                  : (LPCSTR) wantTitle;
   texts[HTS_BL_TEXT_GO] = wantGo.IsEmpty() ? NULL : (LPCSTR) wantGo;
   texts[HTS_BL_TEXT_DONE] = wantDone.IsEmpty() ? NULL : (LPCSTR) wantDone;
   texts[HTS_BL_TEXT_CLEAR] = wantClear.IsEmpty() ? NULL : (LPCSTR) wantClear;
-  run.harvest = &harvest;
   memset(&request, 0, sizeof(request));
   request.size = (uint32_t) sizeof(request);
   request.profile_mode = HTS_BL_PROFILE_KEEP;
@@ -200,14 +219,21 @@ int32_t browserLoginRun(HWND parent, const CString &url, const CString &profile,
   request.texts = texts;
   request.text_count = sizeof(texts) / sizeof(texts[0]);
   request.ctx = &run;
+  request.on_open = takeOpen;
   request.on_page = takePage;
   request.on_info = takeInfo;
   request.on_cookie = takeCookie;
   request.on_finished = takeFinished;
 
+  pumping++;
   const int32_t result = api->run(&request);
+  pumping--;
+  /* A helper that skipped on_finished would otherwise hold the exit for ever. */
+  openId = 0;
 
   if (browserLoginHarvested(result)) {
+    harvest.cookies = run.got.cookies;
+    harvest.pages = run.got.pages;
     CopyTextUTF8ToCP(ansi, sizeof(ansi), run.agent);
     harvest.userAgent = ansi;
     CopyTextUTF8ToCP(here, sizeof(here), run.landed);
@@ -247,6 +273,28 @@ const char *browserLoginRunWhy(int32_t result) {
     return "another browser login is already open";
   }
   return "the browser stopped for a reason this build has no name for";
+}
+
+// see browser-login.h
+BOOL browserLoginBusy(void) {
+  return openId != 0 || pumping > 0 || dialogs > 0;
+}
+
+// see browser-login.h
+void browserLoginCloseOpen(void) {
+  if (openId != 0 && api != NULL)
+    api->close(openId, HTS_BL_CLOSE_DISCARD);
+}
+
+/* --selftest puts a stand-in here, as no one can click a real box. */
+static int (WINAPI *showBox)(HWND, LPCSTR, LPCSTR, UINT) = MessageBoxA;
+
+// see browser-login.h
+int browserLoginMessageBox(HWND parent, LPCSTR text, UINT flags) {
+  dialogs++;
+  const int answer = showBox(parent, text, AfxGetAppName(), flags);
+  dialogs--;
+  return answer;
 }
 
 // see browser-login.h
@@ -298,6 +346,26 @@ static void removeTree(const CString &dir) {
 void browserLoginForgetProfile(const CString &dir) {
   if (!dir.IsEmpty())
     removeTree(dir);
+}
+
+/* How long the exit waits for the browser to let go of the profile folder. */
+#define BROWSER_LOGIN_FORGET_WAIT_MS 2000
+
+// see browser-login.h
+void browserLoginForgetAtExit(const CString &dir) {
+  if (dir.IsEmpty())
+    return;
+  /* No loaded helper means no browser holds the folder. */
+  if (!asked || state != BrowserLoginReady) {
+    browserLoginForgetProfile(dir);
+    return;
+  }
+  const CString profile = browserLoginUtf8(dir);
+
+  pumping++;
+  /* A DEFERRED result leaves the folder to the DLL's next load and our startup sweep. */
+  (void) api->forget(profile, HTS_BL_PROFILE_KEEP, BROWSER_LOGIN_FORGET_WAIT_MS);
+  pumping--;
 }
 
 // see browser-login.h
@@ -384,4 +452,236 @@ BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest
   info.cookies = result.cookies;
   info.dropped += result.dropped;
   return info;
+}
+
+/* --selftest's stand-in helper, which plays one scripted login per run() call. */
+enum FakeScript {
+  FakeHostCloses,  /* the host closes it: the sites seen so far are not a login */
+  FakeHarvests,    /* the window's close button harvests */
+  FakeBrowserGone,
+  FakeRefused,     /* open() refused it, so no callback came */
+  FakeNested,      /* a second login asked for while this one pumps */
+  FakeNoFinish     /* a helper that never calls on_finished */
+};
+
+static struct {
+  FakeScript script;
+  int closes;
+  hts_browser_login_id closedId;
+  int32_t closeMode, nested;
+  BOOL busyInRun, busyInBox, busyInForget;
+  CStringA forgot;
+  int32_t forgotMode;
+} fake;
+
+static int32_t HTS_BL_CALL fakeAvailable(char *version, size_t version_size) {
+  if (version != NULL && version_size != 0)
+    version[0] = '\0';
+  return 0;
+}
+
+static int32_t HTS_BL_CALL fakeRun(const hts_browser_login_request *r) {
+  hts_browser_login_cookie cookie;
+  BrowserLoginHarvest inner;
+
+  fake.busyInRun = browserLoginBusy();
+  switch(fake.script) {
+  case FakeHostCloses:
+    r->on_open(r->ctx, 7);
+    browserLoginCloseOpen();
+    r->on_page(r->ctx, "https://a.example");
+    r->on_info(r->ctx, "final-url", "https://a.example/x");
+    r->on_finished(r->ctx, 7, HTS_BL_RESULT_DISCARDED);
+    return HTS_BL_RESULT_DISCARDED;
+  case FakeHarvests:
+    memset(&cookie, 0, sizeof(cookie));
+    cookie.size = (uint32_t) sizeof(cookie);
+    cookie.expires = -1;
+    cookie.name = "sid";
+    cookie.value = "v";
+    cookie.domain = "b.example";
+    cookie.path = "/";
+    cookie.host_only = 1;
+    r->on_open(r->ctx, 8);
+    r->on_page(r->ctx, "https://b.example");
+    r->on_info(r->ctx, "user-agent", "UA/1");
+    r->on_info(r->ctx, "final-url", "https://b.example/home");
+    r->on_cookie(r->ctx, &cookie);
+    r->on_finished(r->ctx, 8, HTS_BL_RESULT_DONE_WINDOW);
+    return HTS_BL_RESULT_DONE_WINDOW;
+  case FakeBrowserGone:
+    r->on_open(r->ctx, 9);
+    r->on_page(r->ctx, "https://c.example");
+    r->on_finished(r->ctx, 9, HTS_BL_RESULT_BROWSER_GONE);
+    return HTS_BL_RESULT_BROWSER_GONE;
+  case FakeRefused:
+    break;
+  case FakeNested:
+    r->on_open(r->ctx, 10);
+    fake.script = FakeHarvests;
+    fake.nested = browserLoginRun(NULL, "https://e.example", "p", inner);
+    browserLoginCloseOpen();
+    r->on_finished(r->ctx, 10, HTS_BL_RESULT_DISCARDED);
+    return HTS_BL_RESULT_DISCARDED;
+  case FakeNoFinish:
+    r->on_open(r->ctx, 11);
+    return HTS_BL_RESULT_DONE_BUTTON;
+  }
+  return HTS_BL_RESULT_BUSY;
+}
+
+static void HTS_BL_CALL fakeClose(hts_browser_login_id id, int32_t mode) {
+  fake.closes++;
+  fake.closedId = id;
+  fake.closeMode = mode;
+}
+
+static int32_t HTS_BL_CALL fakeForget(const char *profile, int32_t mode, uint32_t) {
+  fake.busyInForget = browserLoginBusy();
+  fake.forgot = profile;
+  fake.forgotMode = mode;
+  return HTS_BL_RESULT_DEFERRED;
+}
+
+static int WINAPI fakeBox(HWND, LPCSTR, LPCSTR, UINT) {
+  fake.busyInBox = browserLoginBusy();
+  return IDOK;
+}
+
+/* Plays SCRIPT through browserLoginRun() into GOT, and returns its result. */
+static int32_t fakeLogin(FakeScript script, BrowserLoginHarvest &got) {
+  fake.script = script;
+  return browserLoginRun(NULL, "https://a.example", "p", got);
+}
+
+#define HOST_CHECK(cond, what)                                                           \
+  do {                                                                                   \
+    nchecks++;                                                                           \
+    if (!(cond)) {                                                                       \
+      err->Format("check %d: %s", nchecks, what);                                        \
+      ok = FALSE;                                                                        \
+      goto done;                                                                         \
+    }                                                                                    \
+  } while(0)
+
+// see browser-login.h
+int browserLoginHostCheckCases(CString *err) {
+  const BOOL savedAsked = asked;
+  const BrowserLoginState savedState = state;
+  const hts_browser_login_api *const savedApi = api;
+  hts_browser_login_api table, bad;
+  int nchecks = 0;
+  BOOL ok = TRUE;
+
+  memset(&table, 0, sizeof(table));
+  table.size = (uint32_t) sizeof(table);
+  table.abi = HTS_BROWSER_LOGIN_ABI;
+  table.available = fakeAvailable;
+  table.run = fakeRun;
+  table.close = fakeClose;
+  table.forget = fakeForget;
+  fake.closes = 0;
+  fake.forgot.Empty();
+  asked = TRUE;
+  state = BrowserLoginReady;
+  api = &table;
+  showBox = fakeBox;
+
+  HOST_CHECK(tableUsable(&table), "a full table is refused");
+  bad = table;
+  bad.available = NULL;
+  HOST_CHECK(!tableUsable(&bad), "a table missing available() is taken");
+  bad = table;
+  bad.run = NULL;
+  HOST_CHECK(!tableUsable(&bad), "a table missing run() is taken");
+  bad = table;
+  bad.close = NULL;
+  HOST_CHECK(!tableUsable(&bad), "a table missing close() is taken");
+  bad = table;
+  bad.forget = NULL;
+  HOST_CHECK(!tableUsable(&bad), "a table missing forget() is taken");
+  bad = table;
+  bad.size = (uint32_t) HTS_BL_API_SIZE_1 - 1;
+  HOST_CHECK(!tableUsable(&bad), "a table shorter than ABI 1 is taken");
+  bad = table;
+  bad.abi = HTS_BROWSER_LOGIN_ABI + 1;
+  HOST_CHECK(!tableUsable(&bad), "a table of another ABI is taken");
+  HOST_CHECK(!tableUsable(NULL), "no table is taken");
+
+  HOST_CHECK(!browserLoginBusy(), "busy before any login");
+  browserLoginCloseOpen();
+  HOST_CHECK(fake.closes == 0, "close() called with no login open");
+  {
+    BrowserLoginHarvest got;
+    const int32_t result = fakeLogin(FakeHostCloses, got);
+    HOST_CHECK(result == HTS_BL_RESULT_DISCARDED && !browserLoginHarvested(result),
+               "a discarded login counts as one");
+    HOST_CHECK(fake.busyInRun, "not busy while run() pumps");
+    HOST_CHECK(fake.closes == 1 && fake.closedId == 7
+               && fake.closeMode == HTS_BL_CLOSE_DISCARD,
+               "close-open did not discard the open login");
+    HOST_CHECK(got.pages.GetSize() == 0 && got.finalUrl.IsEmpty(),
+               "a discarded login left its sites or address behind");
+    HOST_CHECK(!browserLoginBusy(), "still busy after a discarded login");
+  }
+  {
+    BrowserLoginHarvest got;
+    const int32_t result = fakeLogin(FakeHarvests, got);
+    HOST_CHECK(browserLoginHarvested(result), "the close button lost the login");
+    HOST_CHECK(got.cookies.GetSize() == 1 && got.cookies[0].name == "sid"
+               && got.cookies[0].expires <= 0,
+               "the harvested cookie did not arrive whole");
+    HOST_CHECK(got.pages.GetSize() == 1 && got.userAgent == "UA/1"
+               && got.finalUrl == "https://b.example/home",
+               "the harvest lost its sites, agent or address");
+    browserLoginCloseOpen();
+    HOST_CHECK(fake.closes == 1, "close() called on a login that ended");
+  }
+  {
+    BrowserLoginHarvest got;
+    const int32_t result = fakeLogin(FakeBrowserGone, got);
+    HOST_CHECK(!browserLoginHarvested(result) && got.pages.GetSize() == 0,
+               "a dead browser left a login behind");
+  }
+  {
+    BrowserLoginHarvest got;
+    const int32_t result = fakeLogin(FakeRefused, got);
+    HOST_CHECK(result == HTS_BL_RESULT_BUSY && !browserLoginBusy(),
+               "a refused open() left the host busy");
+  }
+  {
+    BrowserLoginHarvest got;
+    (void) fakeLogin(FakeNested, got);
+    HOST_CHECK(fake.nested == HTS_BL_RESULT_BUSY, "a nested login reached the helper");
+    HOST_CHECK(fake.closes == 2 && fake.closedId == 10,
+               "a nested login lost the open login's id");
+  }
+  {
+    BrowserLoginHarvest got;
+    (void) fakeLogin(FakeNoFinish, got);
+    HOST_CHECK(!browserLoginBusy(), "a login with no on_finished left the host busy");
+  }
+  fake.busyInBox = FALSE;
+  (void) browserLoginMessageBox(NULL, "", MB_OK);
+  HOST_CHECK(fake.busyInBox && !browserLoginBusy(), "a login box did not count as busy");
+
+  browserLoginForgetAtExit("C:\\no\\such\\profile");
+  HOST_CHECK(fake.forgot == "C:\\no\\such\\profile"
+             && fake.forgotMode == HTS_BL_PROFILE_KEEP && fake.busyInForget,
+             "the exit did not have the helper forget the profile");
+  HOST_CHECK(!browserLoginBusy(), "still busy after forget()");
+  fake.forgot.Empty();
+  state = BrowserLoginMissing;
+  browserLoginForgetAtExit("C:\\no\\such\\profile");
+  HOST_CHECK(fake.forgot.IsEmpty(), "the exit called a helper that never loaded");
+
+done:
+  asked = savedAsked;
+  state = savedState;
+  api = savedApi;
+  showBox = MessageBoxA;
+  openId = 0;
+  pumping = 0;
+  dialogs = 0;
+  return ok ? nchecks : 0;
 }
