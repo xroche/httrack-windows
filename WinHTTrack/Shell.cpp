@@ -64,6 +64,7 @@ static char THIS_FILE[] = __FILE__;
 // PATCH-->
 #include "about.h"
 #include "cookie-file.h"
+#include "schedule-time.h"
 #include "relogin.h"
 #include "infoend.h"
 
@@ -788,17 +789,11 @@ void compute_options() {
   ShellOptions->mm = dialog2->m_mm;
   ShellOptions->ss = dialog2->m_ss;
   if (ShellOptions->hh.GetLength()) {    // heure
-    int x,y,z;
-    sscanf(ShellOptions->hh.GetBuffer(0),"%d",&x);
-    x=min(max(x,0),23);
+    /* Only the wizard sets these, and it refused a time this cannot read. */
+    int x = 0, y = 0, z = 0;
+    (void) scheduleTime(ShellOptions->hh, ShellOptions->mm, ShellOptions->ss, &x, &y, &z);
     ShellOptions->hh.Format("%d",x);
-    //
-    sscanf(ShellOptions->mm.GetBuffer(0),"%d",&y);
-    y=min(max(y,0),59);
     ShellOptions->mm.Format("%d",y);
-    //
-    sscanf(ShellOptions->ss.GetBuffer(0),"%d",&z);
-    z=min(max(z,0),59);
     ShellOptions->ss.Format("%d",z);
     //
     ShellOptions->waittime = "";

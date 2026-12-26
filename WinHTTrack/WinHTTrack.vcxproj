@@ -214,6 +214,9 @@
     <ClCompile Include="system-proxy.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="schedule-time.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="cookie-file.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
