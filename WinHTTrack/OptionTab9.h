@@ -64,6 +64,9 @@ public:
 	BOOL	m_singlefile;
 	CString	m_singlefilemax;
 	BOOL	m_changes;
+	CString	m_warcmaxsize;
+	BOOL	m_manifest;
+	BOOL	m_events;
 	//}}AFX_DATA
 
 
@@ -83,7 +86,8 @@ protected:
 	//}}AFX_MSG
   afx_msg BOOL OnToolTipNotify( UINT id, NMHDR * pNMHDR, LRESULT * pResult );
   afx_msg void OnGateClicked();
-  /* Grey the sub-options out under a clear parent box, which emits nothing for them. */
+  /* Grey the sub-options out under a clear parent box, which emits nothing for them,
+     and the manifest under single-file, which the engine refuses with it. */
   void UpdateGatedControls();
   DECLARE_MESSAGE_MAP()
 

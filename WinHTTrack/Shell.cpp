@@ -867,6 +867,16 @@ void compute_options() {
   if(maintab->m_option9.m_singlefile) ShellOptions->singlefile = "1"; else ShellOptions->singlefile = "";
   ShellOptions->singlefilemax = maintab->m_option9.m_singlefilemax;
   if(maintab->m_option9.m_changes) ShellOptions->changes = "1"; else ShellOptions->changes = "";
+  ShellOptions->warcmaxsize = maintab->m_option9.m_warcmaxsize;
+  // the engine refuses the pair and would abort the mirror
+  ShellOptions->manifest = (maintab->m_option9.m_manifest && !maintab->m_option9.m_singlefile) ? "1" : "";
+  ShellOptions->events = maintab->m_option9.m_events ? "1" : "";
+  ShellOptions->keepext = maintab->m_option2.m_keepext ? "1" : "";
+  switch(maintab->m_option3.m_typecheck) {
+    case TYPECHECK_NO:      ShellOptions->typecheck = "-%N0"; break;
+    case TYPECHECK_UPDATES: ShellOptions->typecheck = "-%D0"; break;
+    default:                ShellOptions->typecheck = ""; break;   // the engine's default
+  }
   if(maintab->m_option2.m_hidepwd) ShellOptions->hidepwd = "%x"; else ShellOptions->hidepwd = "";
   if(maintab->m_option2.m_hidequery) ShellOptions->hidequery = "%q0"; else ShellOptions->hidequery = ""; 
   
@@ -928,6 +938,13 @@ void compute_options() {
                   "reads as a command-line option.\nThe mirror will use the default naming.",
                   MB_OK | MB_ICONWARNING);
   }
+  // a profile can hold a state the greyed box could not reach
+  ShellOptions->cleanurls =
+    (maintab->m_option2.m_cleanurls
+     && !isCleanUrlsBlocked(ShellOptions->build,
+                            maintab->m_option2.m_dos || maintab->m_option2.m_iso9660,
+                            maintab->m_option9.m_singlefile, maintab->m_option9.m_index_mail,
+                            maintab->m_option3.m_typecheck == TYPECHECK_NO)) ? "1" : "";
   
   ShellOptions->filtre = "";
   if      (maintab->m_option3.m_filter==0) ShellOptions->filtre = "p0";
@@ -2510,6 +2527,21 @@ BOOL SetDlgItemDefaultCue(CWnd *wnd, int nIDDlgItem, double value) {
 }
 
 // see Shell.h
+BOOL WhttSingleFileChosen() {
+  return maintab != NULL && maintab->m_option9.m_singlefile;
+}
+
+// see Shell.h
+BOOL WhttMimeArchiveChosen() {
+  return maintab != NULL && maintab->m_option9.m_index_mail;
+}
+
+// see Shell.h
+int WhttTypeCheckChosen() {
+  return maintab != NULL ? maintab->m_option3.m_typecheck : TYPECHECK_DEFAULT;
+}
+
+// see Shell.h
 BOOL isBuildStringArgument(const CString &value) {
   return isOptionValue("-N", value, BUILDSTRING_MAXSIZE);
 }
@@ -2561,6 +2593,12 @@ void addGatedOptions(CSimpleArray<CString> &args, const CShellOptions &opt) {
     }
     if (opt.wacz.GetLength() != 0) {
       args.Add("--wacz");
+    }
+    CString warcmaxsize = opt.warcmaxsize;
+    warcmaxsize.Trim();
+    if (isWarcMaxSizeArgument(warcmaxsize)) {
+      args.Add("--warc-max-size");
+      args.Add(warcmaxsize);
     }
   }
 
@@ -2681,6 +2719,21 @@ void lance(LONG gen) {
 
   if (ShellOptions->changes.GetLength() != 0) {
     args.Add("--changes");
+  }
+  if (ShellOptions->cleanurls.GetLength() != 0) {
+    args.Add("--clean-urls");
+  }
+  if (ShellOptions->keepext.GetLength() != 0) {
+    args.Add("-%t");
+  }
+  if (ShellOptions->manifest.GetLength() != 0) {
+    args.Add("--manifest");
+  }
+  if (ShellOptions->events.GetLength() != 0) {
+    args.Add("--events");
+  }
+  if (ShellOptions->typecheck.GetLength() != 0) {
+    args.Add(ShellOptions->typecheck);
   }
 
   if (ShellOptions->user.GetLength() != 0) {

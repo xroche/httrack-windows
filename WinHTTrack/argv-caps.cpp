@@ -214,6 +214,24 @@ BOOL isSingleFileMaxArgument(const CString &value) {
 }
 
 // see Shell.h
+BOOL isWarcMaxSizeArgument(const CString &value) {
+  return isSingleFileMaxArgument(value);   // the same parse: a positive LLint in an argv token
+}
+
+// see Shell.h
+BOOL isCleanUrlsBlocked(const CString &structureFlag, BOOL shortNames, BOOL singleFile,
+                        BOOL mimeArchive, BOOL typeGuessed) {
+  // the engine's clean_urls_conflict(): -N<n> with n > 0 and not a multiple of 100
+  if (structureFlag.GetLength() > 1 && structureFlag[0] == 'N') {
+    const long n = strtol((LPCSTR) structureFlag + 1, NULL, 10);
+
+    if (n > 0 && n % 100 != 0)
+      return TRUE;
+  }
+  return shortNames || singleFile || mimeArchive || typeGuessed;
+}
+
+// see Shell.h
 BOOL isMaxRetryAfterArgument(const CString &value) {
   // strtol takes a sign and saturates silently at LONG_MAX, so digits come first
   if (!isAllDigits(value))
@@ -445,6 +463,55 @@ int argvCapsCheckCases(CString *err, int *nskipped) {
         snprintf(msg, sizeof(msg), "max retry-after '%s' (%d chars) judged %s",
                  (LPCSTR) value.Left(40), (int) value.GetLength(),
                  delays[k].want ? "bad, expected good" : "good, expected bad");
+        *err = msg;
+        return 0;
+      }
+      nchecks++;
+    }
+  }
+  /* The WARC segment size: zero means one file, so it sends nothing. */
+  {
+    static const struct { const char *value; BOOL want; } sizes[] = {
+      { "1000000000", TRUE }, { "0", FALSE }, { "", FALSE }, { "1e9", FALSE },
+      { NULL, FALSE }
+    };
+
+    for(int k=0 ; sizes[k].value != NULL ; k++) {
+      if (isWarcMaxSizeArgument(sizes[k].value) != sizes[k].want) {
+        snprintf(msg, sizeof(msg), "WARC segment size '%s' judged %s", sizes[k].value,
+                 sizes[k].want ? "bad, expected good" : "good, expected bad");
+        *err = msg;
+        return 0;
+      }
+      nchecks++;
+    }
+  }
+  /* Every combination the engine refuses with --clean-urls, one at a time. */
+  {
+    static const struct { const char *flag; BOOL shortNames, singleFile, mimeArchive,
+                          typeGuessed, want; } clean[] = {
+      { "", FALSE, FALSE, FALSE, FALSE, FALSE },   /* the default, or a user-defined format */
+      { "N0", FALSE, FALSE, FALSE, FALSE, FALSE },
+      { "N100", FALSE, FALSE, FALSE, FALSE, FALSE },
+      { "N1", FALSE, FALSE, FALSE, FALSE, TRUE },
+      { "N5", FALSE, FALSE, FALSE, FALSE, TRUE },
+      { "N99", FALSE, FALSE, FALSE, FALSE, TRUE },
+      { "N101", FALSE, FALSE, FALSE, FALSE, TRUE },
+      { "N199", FALSE, FALSE, FALSE, FALSE, TRUE },
+      { "N0", TRUE, FALSE, FALSE, FALSE, TRUE },
+      { "N0", FALSE, TRUE, FALSE, FALSE, TRUE },
+      { "N0", FALSE, FALSE, TRUE, FALSE, TRUE },
+      { "N0", FALSE, FALSE, FALSE, TRUE, TRUE },
+      { NULL, FALSE, FALSE, FALSE, FALSE, FALSE }
+    };
+
+    for(int k=0 ; clean[k].flag != NULL ; k++) {
+      if (isCleanUrlsBlocked(clean[k].flag, clean[k].shortNames, clean[k].singleFile,
+                             clean[k].mimeArchive, clean[k].typeGuessed) != clean[k].want) {
+        snprintf(msg, sizeof(msg), "clean URLs with '%s',%d,%d,%d,%d judged %s",
+                 clean[k].flag, clean[k].shortNames, clean[k].singleFile,
+                 clean[k].mimeArchive, clean[k].typeGuessed,
+                 clean[k].want ? "allowed, expected blocked" : "blocked, expected allowed");
         *err = msg;
         return 0;
       }

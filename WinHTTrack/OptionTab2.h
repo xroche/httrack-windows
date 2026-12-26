@@ -68,6 +68,8 @@ public:
 	BOOL	m_hidepwd;
 	BOOL	m_hidequery;
 	BOOL	m_iso9660;
+	BOOL	m_cleanurls;
+	BOOL	m_keepext;
 	//}}AFX_DATA
 
 
@@ -76,6 +78,7 @@ public:
 	//{{AFX_VIRTUAL(COptionTab2)
 	protected:
 	virtual void DoDataExchange(CDataExchange* pDX);    // DDX/DDV support
+	virtual BOOL OnSetActive();
 	//}}AFX_VIRTUAL
 
 // Implementation
@@ -87,10 +90,13 @@ protected:
 	afx_msg void Onbuildopt();
 	virtual BOOL OnInitDialog();
 	afx_msg void OnSelchangebuild();
+	afx_msg void OnNamingClicked();
 	afx_msg void OnSize(UINT nType, int cx, int cy);
 	afx_msg HBRUSH OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor);
 	//}}AFX_MSG
   afx_msg BOOL OnToolTipNotify( UINT id, NMHDR * pNMHDR, LRESULT * pResult );
+  /* Grey Clean URLs out while a setting the engine refuses it with is on, and say why. */
+  void UpdateCleanUrls();
 	DECLARE_MESSAGE_MAP()
 
 };

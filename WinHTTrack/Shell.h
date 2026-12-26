@@ -498,6 +498,16 @@ BOOL isHostAliasArgument(const CString &rule);
    enough for argv. A cap the engine refuses aborts the mirror. Exposed for --selftest. */
 BOOL isSingleFileMaxArgument(const CString &value);
 
+/* TRUE if VALUE may be handed to --warc-max-size: a positive byte count short enough for
+   argv. Zero, which means one file, sends nothing. Exposed for --selftest. */
+BOOL isWarcMaxSizeArgument(const CString &value);
+
+/* TRUE when the engine would refuse --clean-urls next to these settings, so the box is
+   greyed and the flag is held back. STRUCTUREFLAG is the -N fragment that
+   buildOptionsForStructure() makes, TYPEGUESSED the type check set to No. */
+BOOL isCleanUrlsBlocked(const CString &structureFlag, BOOL shortNames, BOOL singleFile,
+                        BOOL mimeArchive, BOOL typeGuessed);
+
 /* The engine glues this value onto the short form of --max-retry-after ("-%J", 3 bytes)
    in one HTS_CDLMAXSIZE buffer and refuses rather than clipping. */
 #define HTS_MAXRETRYAFTER_MAXBYTES (HTS_CDLMAXSIZE - 3)
@@ -698,7 +708,8 @@ public:
     _RasString, accept_language, other_headers, default_referer,
     cookiesfile, pausefiles, maxretryafter, keepwww, keepslashes, keepqueryorder,
     stripquery, hostalias, sitemap, sitemapurl, singlefile, singlefilemax,
-    changes, warccdx, wacz, buildstring;
+    changes, warccdx, wacz, buildstring, warcmaxsize, cleanurls, keepext, manifest,
+    events, typecheck;
   /* The Accept headers box, one value per ACCEPT_ROWS row, empty where it is automatic. */
   CString accept[ACCEPT_ROW_COUNT];
   CString LINE_back;
@@ -712,6 +723,14 @@ extern CShellOptions* ShellOptions;
    A field left filled under a clear box must emit nothing, since a value option
    can enable its feature by itself. Shared with --selftest. */
 void addGatedOptions(CSimpleArray<CString> &args, const CShellOptions &opt);
+
+/* The Experts page's type check list, whose index is the stored TypeCheck value. */
+enum { TYPECHECK_NO = 0, TYPECHECK_DEFAULT = 1, TYPECHECK_UPDATES = 2, TYPECHECK_COUNT = 3 };
+
+/* The settings off the Build page that block --clean-urls, as the option pages hold them. */
+BOOL WhttSingleFileChosen();
+BOOL WhttMimeArchiveChosen();
+int WhttTypeCheckChosen();
 
 /* IDC_build's user-defined row, past the fixed structures, and the whole row count. That
    order lives in the .rc's DLGINIT and the catalog's LISTDEF_3, so only --selftest can check it. */

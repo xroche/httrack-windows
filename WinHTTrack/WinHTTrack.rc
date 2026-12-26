@@ -504,7 +504,7 @@ BEGIN
     LTEXT           "Forms or complex links:",IDC_STATIC_capt,7,85,153,10
 END
 
-IDD_OPTION3 DIALOG  0, 0, 324, 141
+IDD_OPTION3 DIALOG  0, 0, 324, 166
 STYLE DS_SETFONT | WS_CHILD | WS_DISABLED | WS_CAPTION | WS_SYSMENU
 CAPTION "Experts Only"
 FONT 8, "MS Shell Dlg"
@@ -523,6 +523,8 @@ BEGIN
     EDITTEXT        IDC_stripquery,165,102,150,12,ES_AUTOHSCROLL
     CONTROL         "Activate Debugging Mode (winhttrack.log)",IDC_windebug,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,120,242,10
+    LTEXT           "Wait for each file's type:",IDC_STATIC_typecheck,16,136,247,8
+    COMBOBOX        IDC_typecheck,16,146,199,56,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
 END
 
 IDD_OPTION4 DIALOGEX 0, 0, 324, 152
@@ -618,7 +620,7 @@ BEGIN
     CONTROL         "Keep the original query-string order",IDC_keepqueryorder,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,133,309,10
 END
 
-IDD_OPTION2 DIALOG  0, 0, 296, 150
+IDD_OPTION2 DIALOG  0, 0, 325, 198
 STYLE DS_SETFONT | WS_CHILD | WS_DISABLED | WS_CAPTION | WS_SYSMENU
 CAPTION "Build"
 FONT 8, "MS Shell Dlg"
@@ -633,6 +635,9 @@ BEGIN
     CONTROL         "Hide passwords",IDC_hidepwd,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,105,269,9
     CONTROL         "Hide query strings",IDC_hidequery,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,120,269,9
     CONTROL         "Do not purge old files",IDC_nopurge,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,135,269,9
+    CONTROL         "Save pages as folders (clean URLs)",IDC_cleanurls,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,150,269,9
+    LTEXT           "Not available with a custom structure, short (8.3 or ISO 9660) names, a single-file or MHT archive, or the file type check set to No.",IDC_STATIC_cleanurlsblocked,28,161,293,16,NOT WS_VISIBLE
+    CONTROL         "Keep the original file extensions",IDC_keepext,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,180,269,9
 END
 
 IDD_OPTION7 DIALOG  0, 0, 315, 197
@@ -680,21 +685,25 @@ STYLE DS_SETFONT | WS_CHILD | WS_DISABLED | WS_CAPTION | WS_SYSMENU
 CAPTION "Log, Index, Cache"
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
 BEGIN
-    CONTROL         "Store ALL files in cache",IDC_Cache2,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,16,305,9
+    CONTROL         "Store ALL files in cache",IDC_Cache2,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,6,305,9
     CONTROL         "Do not re-download locally erased files",IDC_norecatch,
-                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,32,304,9
-    CONTROL         "Write WARC archive",IDC_warc,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,48,305,9
-    CONTROL         "Also write a CDXJ index",IDC_warccdx,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,32,64,145,9
-    CONTROL         "Package the archive as WACZ",IDC_wacz,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,180,64,141,9
-    CONTROL         "Create Log files",IDC_logf,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,80,159,9
-    COMBOBOX        IDC_logtype,175,80,105,56,CBS_DROPDOWNLIST | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
-    CONTROL         "Make an index",IDC_index,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,96,304,9
-    CONTROL         "Make a word database",IDC_index2,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,112,304,9
-    CONTROL         "Build a mail archive",IDC_index_mail,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,128,306,9
-    CONTROL         "Inline assets as data: URIs (self-contained pages)",IDC_singlefile,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,144,305,9
-    LTEXT           "Largest inlined asset (bytes):",IDC_STATIC_singlefilemax,32,161,140,8
-    EDITTEXT        IDC_singlefilemax,175,159,64,12,ES_AUTOHSCROLL | ES_NUMBER
-    CONTROL         "Report what changed since the previous mirror",IDC_changes,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,176,305,9
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,20,304,9
+    CONTROL         "Write WARC archive",IDC_warc,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,34,305,9
+    CONTROL         "Also write a CDXJ index",IDC_warccdx,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,32,48,145,9
+    CONTROL         "Package the archive as WACZ",IDC_wacz,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,180,48,141,9
+    LTEXT           "WARC segment size limit:",IDC_STATIC_warcmaxsize,32,64,140,8
+    EDITTEXT        IDC_warcmaxsize,175,62,64,12,ES_AUTOHSCROLL | ES_NUMBER
+    CONTROL         "Create Log files",IDC_logf,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,78,159,9
+    COMBOBOX        IDC_logtype,175,77,105,56,CBS_DROPDOWNLIST | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "Make an index",IDC_index,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,92,304,9
+    CONTROL         "Make a word database",IDC_index2,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,106,304,9
+    CONTROL         "Build a mail archive",IDC_index_mail,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,120,306,9
+    CONTROL         "Inline assets as data: URIs (self-contained pages)",IDC_singlefile,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,134,305,9
+    LTEXT           "Largest inlined asset (bytes):",IDC_STATIC_singlefilemax,32,150,140,8
+    EDITTEXT        IDC_singlefilemax,175,148,64,12,ES_AUTOHSCROLL | ES_NUMBER
+    CONTROL         "Report what changed since the previous mirror",IDC_changes,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,162,305,9
+    CONTROL         "Write a list of the downloaded files (hts-manifest.jsonl)",IDC_manifest,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,175,305,9
+    CONTROL         "Write a list of the refused links (hts-events.jsonl)",IDC_events,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,188,305,9
 END
 
 IDD_OPTION10 DIALOG  0, 0, 309, 61

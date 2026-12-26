@@ -1792,36 +1792,41 @@ BOOL CWinHTTrackApp::InitInstance()
     {
       static const struct {
         const char *warc, *warccdx, *wacz, *sitemap, *sitemapurl,
-                   *singlefile, *singlefilemax;
+                   *singlefile, *singlefilemax, *warcmaxsize;
         const char *want;
       } gated[] = {
         /* every box clear with its field filled: the state the front ends read apart */
-        { "", "1", "1", "", "http://e/sitemap.xml", "", "1000", "" },
-        { "", "1", "1", "", "", "", "", "" },
-        { "", "", "", "", "http://e/sitemap.xml", "", "", "" },
-        { "", "", "", "", "", "", "1000", "" },
+        { "", "1", "1", "", "http://e/sitemap.xml", "", "1000", "", "" },
+        { "", "1", "1", "", "", "", "", "", "" },
+        { "", "", "", "", "http://e/sitemap.xml", "", "", "", "" },
+        { "", "", "", "", "", "", "1000", "", "" },
         /* ticked, so the very same fields must come through: else the rows above pass vacuously */
-        { "1", "1", "1", "", "", "", "", "--warc|--warc-cdx|--wacz" },
-        { "1", "", "", "", "", "", "", "--warc" },
-        { "", "", "", "1", "http://e/sitemap.xml", "", "", "--sitemap-url|http://e/sitemap.xml" },
+        { "1", "1", "1", "", "", "", "", "", "--warc|--warc-cdx|--wacz" },
+        { "1", "", "", "", "", "", "", "", "--warc" },
+        { "", "", "", "1", "http://e/sitemap.xml", "", "", "", "--sitemap-url|http://e/sitemap.xml" },
         /* a blank address falls back to the probe, never --sitemap-url "" */
-        { "", "", "", "1", " \t ", "", "", "--sitemap" },
-        { "", "", "", "", "", "1", "1000", "--single-file|--single-file-max-size|1000" },
+        { "", "", "", "1", " \t ", "", "", "", "--sitemap" },
+        { "", "", "", "", "", "1", "1000", "", "--single-file|--single-file-max-size|1000" },
         /* a cap that fails validation is dropped, and the box still emits --single-file */
-        { "", "", "", "", "", "1", "abc", "--single-file" },
-        { "", "", "", "", "", "1", "0", "--single-file" },
+        { "", "", "", "", "", "1", "abc", "", "--single-file" },
+        { "", "", "", "", "", "1", "0", "", "--single-file" },
         /* in range despite its length, so length alone must not drop it */
-        { "", "", "", "", "", "1", "0000000000000000000001",
+        { "", "", "", "", "", "1", "0000000000000000000001", "",
           "--single-file|--single-file-max-size|0000000000000000000001" },
         /* one sub-option only, so swapping the two branch bodies cannot pass */
-        { "1", "1", "", "", "", "", "", "--warc|--warc-cdx" },
+        { "1", "1", "", "", "", "", "", "", "--warc|--warc-cdx" },
         /* all three groups at once: pins their order, and that they are not exclusive */
-        { "1", "", "", "1", "http://e/sitemap.xml", "1", "1000",
+        { "1", "", "", "1", "http://e/sitemap.xml", "1", "1000", "",
           "--warc|--sitemap-url|http://e/sitemap.xml|--single-file|--single-file-max-size|1000" },
-        { "", "", "", "", "", "1", " 1000 ", "--single-file|--single-file-max-size|1000" },
+        { "", "", "", "", "", "1", " 1000 ", "", "--single-file|--single-file-max-size|1000" },
         /* a leading dash reads to the engine as the argument being missing */
-        { "", "", "", "1", "-http://e/", "", "", "--sitemap" },
-        { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
+        { "", "", "", "1", "-http://e/", "", "", "", "--sitemap" },
+        /* the segment size rides under the WARC box like its siblings, and 0 means one file */
+        { "", "", "", "", "", "", "", "1000000", "" },
+        { "1", "", "", "", "", "", "", "1000000", "--warc|--warc-max-size|1000000" },
+        { "1", "", "", "", "", "", "", "0", "--warc" },
+        { "1", "1", "1", "", "", "", "", " 5000 ", "--warc|--warc-cdx|--wacz|--warc-max-size|5000" },
+        { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
       };
       int nchecks = 0;
       for(int k=0 ; gated[k].want != NULL ; k++) {
@@ -1836,6 +1841,7 @@ BOOL CWinHTTrackApp::InitInstance()
         opt.sitemapurl = gated[k].sitemapurl;
         opt.singlefile = gated[k].singlefile;
         opt.singlefilemax = gated[k].singlefilemax;
+        opt.warcmaxsize = gated[k].warcmaxsize;
         addGatedOptions(got, opt);
         for(int j=0 ; j<got.GetSize() ; j++) {
           if (j != 0)
@@ -1843,9 +1849,9 @@ BOOL CWinHTTrackApp::InitInstance()
           joined += got[j];
         }
         if (joined != gated[k].want) {
-          fprintf(stderr, "FATAL: gated row %d [%s,%s,%s,%s,%s,%s,%s] emitted '%s', expected '%s'\n",
+          fprintf(stderr, "FATAL: gated row %d [%s,%s,%s,%s,%s,%s,%s,%s] emitted '%s', expected '%s'\n",
                   k, gated[k].warc, gated[k].warccdx, gated[k].wacz, gated[k].sitemap,
-                  gated[k].sitemapurl, gated[k].singlefile, gated[k].singlefilemax,
+                  gated[k].sitemapurl, gated[k].singlefile, gated[k].singlefilemax, gated[k].warcmaxsize,
                   (LPCSTR) joined, gated[k].want);
           fflush(stderr);
           ExitProcess(3);
@@ -2009,7 +2015,7 @@ BOOL CWinHTTrackApp::InitInstance()
       CString err;
       int nskipped = 0;
       const int nchecks = argvCapsCheckCases(&err, &nskipped);
-      const int expected = 78 - nskipped;
+      const int expected = 94 - nskipped;
 
       if (nchecks == 0) {
         fprintf(stderr, "FATAL: argv caps: %s\n", (LPCSTR) err);

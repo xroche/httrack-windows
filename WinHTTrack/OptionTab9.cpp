@@ -75,6 +75,9 @@ COptionTab9::COptionTab9() : CPropertyPage(COptionTab9::IDD)
 	m_singlefile = FALSE;
 	m_singlefilemax = _T("");
 	m_changes = FALSE;
+	m_warcmaxsize = _T("");
+	m_manifest = FALSE;
+	m_events = FALSE;
 	//}}AFX_DATA_INIT
   // only the modify-on-the-fly path ever writes it, and OnInitDialog reads it
   modify = 0;
@@ -102,6 +105,10 @@ void COptionTab9::DoDataExchange(CDataExchange* pDX)
 	DDX_Text(pDX, IDC_singlefilemax, m_singlefilemax);
 	DDV_MaxChars(pDX, m_singlefilemax, 19);  // an LLint byte count is 19 digits at most
 	DDX_Check(pDX, IDC_changes, m_changes);
+	DDX_Text(pDX, IDC_warcmaxsize, m_warcmaxsize);
+	DDV_MaxChars(pDX, m_warcmaxsize, 19);  // an LLint byte count is 19 digits at most
+	DDX_Check(pDX, IDC_manifest, m_manifest);
+	DDX_Check(pDX, IDC_events, m_events);
 	//}}AFX_DATA_MAP
 }
 
@@ -135,6 +142,9 @@ void COptionTab9::UpdateGatedControls()
   // EnableWindow, not the ModifyStyle above: this one runs with the page on screen
   GetDlgItem(IDC_warccdx)->EnableWindow(warc);
   GetDlgItem(IDC_wacz)->EnableWindow(warc);
+  GetDlgItem(IDC_warcmaxsize)->EnableWindow(warc);
+  GetDlgItem(IDC_STATIC_warcmaxsize)->EnableWindow(warc);
+  GetDlgItem(IDC_manifest)->EnableWindow(!singlefile);
   GetDlgItem(IDC_singlefilemax)->EnableWindow(singlefile);
   GetDlgItem(IDC_STATIC_singlefilemax)->EnableWindow(singlefile);
 }
@@ -177,6 +187,10 @@ BOOL COptionTab9::OnInitDialog()
     GetDlgItem(IDC_STATIC_singlefilemax)->ModifyStyle(0,WS_DISABLED);
     GetDlgItem(IDC_changes) ->ModifyStyle(0,WS_DISABLED);
     GetDlgItem(IDC_logtype) ->ModifyStyle(0,WS_DISABLED);
+    GetDlgItem(IDC_warcmaxsize)->ModifyStyle(0,WS_DISABLED);
+    GetDlgItem(IDC_STATIC_warcmaxsize)->ModifyStyle(0,WS_DISABLED);
+    GetDlgItem(IDC_manifest)->ModifyStyle(0,WS_DISABLED);
+    GetDlgItem(IDC_events)  ->ModifyStyle(0,WS_DISABLED);
   } else {
     GetDlgItem(IDC_norecatch)->ModifyStyle(WS_DISABLED,0);
     GetDlgItem(IDC_index)   ->ModifyStyle(WS_DISABLED,0);
@@ -192,7 +206,16 @@ BOOL COptionTab9::OnInitDialog()
     GetDlgItem(IDC_STATIC_singlefilemax)->ModifyStyle(WS_DISABLED,0);
     GetDlgItem(IDC_changes) ->ModifyStyle(WS_DISABLED,0);
     GetDlgItem(IDC_logtype) ->ModifyStyle(WS_DISABLED,0);
+    GetDlgItem(IDC_warcmaxsize)->ModifyStyle(WS_DISABLED,0);
+    GetDlgItem(IDC_STATIC_warcmaxsize)->ModifyStyle(WS_DISABLED,0);
+    GetDlgItem(IDC_manifest)->ModifyStyle(WS_DISABLED,0);
+    GetDlgItem(IDC_events)  ->ModifyStyle(WS_DISABLED,0);
   }
+
+  // after the LANG_T(-1) block, which would overwrite them
+  SetDlgItemTextLang(this, IDC_STATIC_warcmaxsize, LANG_WARCMAXSIZE);
+  SetDlgItemTextLang(this, IDC_manifest, LANG_MANIFEST);
+  SetDlgItemTextLang(this, IDC_events, LANG_EVENTS);
 
   UpdateGatedControls();
 
@@ -252,6 +275,11 @@ const char* COptionTab9::GetTip(int ID)
     case IDC_singlefilemax: return LANG(LANG_SINGLEFILEMAXTIP); break;
     case IDC_changes: return LANG(LANG_CHANGESTIP); break;
     case IDC_logtype: return LANG(LANG_I1f); break;
+    case IDC_warcmaxsize: return LANG_WARCMAXSIZETIP;
+    case IDC_manifest:
+      // MFC still shows a tip over a disabled control
+      return GetDlgItem(IDC_manifest)->IsWindowEnabled() ? LANG_MANIFESTTIP : LANG_MANIFESTBLOCKED;
+    case IDC_events: return LANG_EVENTSTIP;
   }
   return "";
 }
