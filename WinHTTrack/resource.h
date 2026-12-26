@@ -581,6 +581,15 @@ Please visit our Website: http://www.httrack.com
 #define IDC_accept_embed                1370
 #define IDC_STATIC_accept_embed         1371
 #define IDC_browserlogin                1372
+#define IDC_cleanurls                   1373
+#define IDC_keepext                     1374
+#define IDC_STATIC_cleanurlsblocked     1375
+#define IDC_warcmaxsize                 1376
+#define IDC_STATIC_warcmaxsize          1377
+#define IDC_manifest                    1378
+#define IDC_events                      1379
+#define IDC_typecheck                   1381
+#define IDC_STATIC_typecheck            1382
 #define ID_MENUITEM32771                32771
 #define ID_MENUITEM32772                32772
 #define ID_EXIT                         32772
@@ -652,7 +661,7 @@ Please visit our Website: http://www.httrack.com
 #define _APS_3D_CONTROLS                     1
 #define _APS_NEXT_RESOURCE_VALUE        249
 #define _APS_NEXT_COMMAND_VALUE         32837
-#define _APS_NEXT_CONTROL_VALUE         1373
+#define _APS_NEXT_CONTROL_VALUE         1383
 #define _APS_NEXT_SYMED_VALUE           108
 #endif
 #endif
