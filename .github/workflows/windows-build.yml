@@ -845,6 +845,7 @@ jobs:
           # The shipped DLL serves the API and nothing else: no test table, no ABI 4 export.
           $hx = (& $env:DUMPBIN /exports $helper) -join "`n"
           if ($hx -notmatch '\bhts_browser_login_get\b') { $fail += 'WhttBrowserLogin.dll does not export hts_browser_login_get' }
+          if ($hx -notmatch '(?m)^\s*1 number of names') { $fail += 'WhttBrowserLogin.dll exports more than one name' }
           if ($hx -match 'hts_browser_login_get_test|WhttBrowserLogin(Abi|Run|Available)') { $fail += 'WhttBrowserLogin.dll exports a test or ABI 4 entry point' }
           if ($fail) { $fail | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
           Write-Host 'Windows 7 floor held: the helper carries EventSetInformation and the exe imports neither it nor the helper'

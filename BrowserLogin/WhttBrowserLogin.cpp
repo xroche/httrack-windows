@@ -169,7 +169,9 @@ struct Session {
   bool ready = false;       /* the end sequence may run */
   ULONGLONG deadline = 0;
   bool openDelivered = false;
-  std::deque<std::function<void()> > live; /* callbacks waiting for the host loop */
+  uint64_t wipe = 0;     /* the wipe lock this session took, for Clear or FRESH */
+  std::wstring heldNav;  /* Go pressed during a wipe of this profile */
+  std::deque<std::function<void()> > hostCalls; /* callbacks waiting for the host loop */
 
   std::string userAgent, finalUrl, windowSize, statusText;
   std::vector<std::string> pages;
@@ -180,6 +182,7 @@ struct Session {
 struct Env {
   std::wstring folder;
   std::string label;
+  bool memory = false; /* a MEMORY profile's keeper traces its own creation */
   ComPtr<ICoreWebView2Environment> env;
   bool creating = false;
   int pins = 0;
@@ -188,7 +191,7 @@ struct Env {
 
 /* MEMORY: the hidden controller that keeps an InPrivate profile's data alive. */
 struct Keeper {
-  std::wstring name;
+  std::wstring name, folder;
   std::string label;
   ComPtr<ICoreWebView2Controller> controller;
   ComPtr<ICoreWebView2> webview;
@@ -208,6 +211,7 @@ static DWORD g_thread = 0;
 static HWND volatile g_hub = NULL;
 static bool g_workPosted = false;
 static int g_inCallback = 0;
+static int g_inTrace = 0;
 static int g_inApi = 0;
 static bool g_pumping = false;
 static bool g_quitSeen = false;
@@ -218,7 +222,8 @@ static TestConfig g_cfg;
 static std::map<uint64_t, std::shared_ptr<Session> > g_sessions;
 static std::map<std::wstring, std::shared_ptr<Env> > g_envs;
 static std::map<std::wstring, std::shared_ptr<Keeper> > g_keepers;
-static std::set<std::string> g_wiping;
+static std::map<std::string, uint64_t> g_wiping; /* profile key -> the wipe holding it */
+static uint64_t g_nextWipe = 0;
 static std::set<std::string> g_forgetting;
 static std::map<std::wstring, std::wstring> g_deferred; /* lower-case key -> folder */
 static std::map<HWND, int> g_parents;
@@ -339,8 +344,18 @@ static void trace(hts_browser_login_id id, int32_t event, const std::string &url
   if (g_cfg.trace == NULL)
     return;
   CallbackScope scope;
+  g_inTrace++;
   g_cfg.trace(g_cfg.traceCtx, id, event, url.empty() ? NULL : url.c_str(), status,
               detail.empty() ? NULL : detail.c_str());
+  g_inTrace--;
+}
+
+/* A completion we stopped waiting for may still call in, so this DLL never unloads. */
+static void pinModule(void) {
+  HMODULE self = NULL;
+
+  GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                     (LPCWSTR) &pinModule, &self);
 }
 
 static std::wstring lowerKey(const std::wstring &path) {
@@ -361,8 +376,7 @@ static std::wstring fullPath(const std::wstring &path) {
   return out;
 }
 
-/* Our own folders, under LOCALAPPDATA: the default profile, the MEMORY profiles' browser
-   folder, and the list of folders forget() could not delete. Empty when there is none. */
+/* Our folder under LOCALAPPDATA, or empty. */
 static std::wstring ownRoot(void) {
   wchar_t base[MAX_PATH];
 
@@ -692,7 +706,7 @@ static std::shared_ptr<Env> envFor(const std::wstring &folder) {
 }
 
 /* Drops every environment no session, keeper or read still uses, so the browser exits and
-   lets go of the folder, as the ABI 4 DLL did after each run. */
+   lets go of the folder. */
 static void releaseUnusedEnvs(void) {
   for (auto it = g_envs.begin(); it != g_envs.end();) {
     const std::shared_ptr<Env> e = it->second;
@@ -714,7 +728,7 @@ static void releaseUnusedEnvs(void) {
 /* Calls DONE with the environment of FOLDER, or with NULL when it would not start. DONE
    may run before this returns. Returns false when the start failed at once, and then DONE
    never runs. */
-static bool withEnv(const std::wstring &folder, const std::string &label,
+static bool withEnv(const std::wstring &folder, const std::string &label, bool memory,
                     std::function<void(ICoreWebView2Environment *)> done) {
   const std::wstring key = lowerKey(folder);
   std::shared_ptr<Env> &slot = g_envs[key];
@@ -723,6 +737,7 @@ static bool withEnv(const std::wstring &folder, const std::string &label,
     slot = std::make_shared<Env>();
     slot->folder = folder;
     slot->label = label;
+    slot->memory = memory;
   }
 
   const std::shared_ptr<Env> e = slot;
@@ -755,7 +770,7 @@ static bool withEnv(const std::wstring &folder, const std::string &label,
         e->creating = false;
         if (SUCCEEDED(made) && environment != NULL) {
           e->env = environment;
-          if (e->label.compare(0, 2, "M:") != 0)
+          if (!e->memory)
             trace(0, BL_EV_PROFILE_CREATED, std::string(), 0, e->label);
         }
 
@@ -783,14 +798,29 @@ static bool withEnv(const std::wstring &folder, const std::string &label,
   return true;
 }
 
+/* K's browser died: the next open() of its profile starts a new keeper and browser. */
+static void dropKeeper(const std::shared_ptr<Keeper> &k) {
+  const auto it = g_keepers.find(k->name);
+
+  if (it != g_keepers.end() && it->second == k)
+    g_keepers.erase(it);
+
+  const auto env = g_envs.find(lowerKey(k->folder));
+
+  if (env != g_envs.end() && !env->second->creating)
+    g_envs.erase(env);
+}
+
 /* Calls DONE once the MEMORY profile NAME has its keeper, true when it does. */
-static void withKeeper(ICoreWebView2Environment *environment, const std::wstring &name,
-                       const std::string &label, std::function<void(bool)> done) {
+static void withKeeper(ICoreWebView2Environment *environment, const std::wstring &folder,
+                       const std::wstring &name, const std::string &label,
+                       std::function<void(bool)> done) {
   std::shared_ptr<Keeper> &slot = g_keepers[name];
 
   if (!slot) {
     slot = std::make_shared<Keeper>();
     slot->name = name;
+    slot->folder = folder;
     slot->label = label;
   }
 
@@ -837,9 +867,27 @@ static void withKeeper(ICoreWebView2Environment *environment, const std::wstring
 
         if (SUCCEEDED(made) && controller != NULL
             && SUCCEEDED(controller->get_CoreWebView2(&webview)) && webview) {
+          EventRegistrationToken token;
+
           k->controller = controller;
           k->webview = webview;
           controller->put_IsVisible(FALSE);
+          const std::weak_ptr<Keeper> weak = k;
+
+          webview->add_ProcessFailed(
+            Callback<ICoreWebView2ProcessFailedEventHandler>(
+              [weak](ICoreWebView2 *, ICoreWebView2ProcessFailedEventArgs *args) -> HRESULT {
+                COREWEBVIEW2_PROCESS_FAILED_KIND kind =
+                  COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED;
+                const std::shared_ptr<Keeper> dead = weak.lock();
+
+                if (dead && SUCCEEDED(args->get_ProcessFailedKind(&kind))
+                    && kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED)
+                  dropKeeper(dead);
+                return S_OK;
+              })
+              .Get(),
+            &token);
           trace(0, BL_EV_PROFILE_CREATED, std::string(), 0, k->label);
           finish(true);
         } else {
@@ -973,6 +1021,46 @@ static void startHarvest(const std::shared_ptr<Session> &s) {
   }
 }
 
+/* Takes KEY's wipe lock and returns its token, or 0 when another wipe holds it. FORCE takes
+   it anyway, and the earlier holder's release then does nothing. */
+static uint64_t lockWipe(const std::string &key, bool force) {
+  if (!force && g_wiping.count(key) != 0)
+    return 0;
+  g_wiping[key] = ++g_nextWipe;
+  return g_nextWipe;
+}
+
+/* Releases KEY's wipe lock if TOKEN still holds it. */
+static bool dropWipe(const std::string &key, uint64_t token) {
+  const auto it = g_wiping.find(key);
+
+  if (token == 0 || it == g_wiping.end() || it->second != token)
+    return false;
+  g_wiping.erase(it);
+  return true;
+}
+
+static void resumeHarvests(const std::string &key);
+
+/* A wipe of KEY ended: Go presses held during it load now. */
+static void releaseHeldNav(const std::string &key) {
+  for (const auto &it : g_sessions) {
+    Session *s = it.second.get();
+
+    if (s->key == key && s->state == Session::Open && s->webview && !s->heldNav.empty()) {
+      s->webview->Navigate(s->heldNav.c_str());
+      s->heldNav.clear();
+    }
+  }
+}
+
+static void unlockWipe(const std::string &key, uint64_t token) {
+  if (!dropWipe(key, token))
+    return;
+  releaseHeldNav(key);
+  resumeHarvests(key);
+}
+
 static bool harvestRunningOn(const std::string &key) {
   for (const auto &it : g_sessions) {
     const Session *s = it.second.get();
@@ -997,9 +1085,11 @@ static void resumeHarvests(const std::string &key) {
   }
 }
 
-/* Starts the end of a session. Its window hides at once, the cookies come next when
-   WANTCOOKIES, and the end sequence runs from the hub once they are in. */
-static void requestEnd(const std::shared_ptr<Session> &s, int32_t result, bool wantCookies) {
+/* Starts the end of a session. Its window hides at once, the cookies come next for a
+   harvest, and the end sequence runs from the hub once they are in. */
+static void requestEnd(const std::shared_ptr<Session> &s, int32_t result) {
+  const bool wantCookies = isHarvest(result);
+
   if (s->state != Session::Open)
     return;
   s->state = Session::Ending;
@@ -1044,7 +1134,7 @@ static void requestEnd(const std::shared_ptr<Session> &s, int32_t result, bool w
 static void browserGone(const std::shared_ptr<Session> &s, int32_t result) {
   s->browserStarting = false;
   if (s->state == Session::Open) {
-    requestEnd(s, result, false);
+    requestEnd(s, result);
     return;
   }
   if (s->state == Session::Ending && !s->ready) {
@@ -1073,10 +1163,13 @@ static void releaseParent(HWND parent) {
   }
 }
 
-static void deliverLive(const std::shared_ptr<Session> &s) {
-  while (!s->live.empty()) {
-    const std::function<void()> call = s->live.front();
-    s->live.pop_front();
+/* Runs at most MOST of S's queued host calls, as callbacks. */
+static void deliverHostCalls(const std::shared_ptr<Session> &s, size_t most = (size_t) -1) {
+  CallbackScope scope;
+
+  for (; most > 0 && !s->hostCalls.empty(); most--) {
+    const std::function<void()> call = s->hostCalls.front();
+    s->hostCalls.pop_front();
     call();
   }
 }
@@ -1085,9 +1178,12 @@ static void deliverLive(const std::shared_ptr<Session> &s) {
    on_cookie and on_finished, with no pumping between them. */
 static void finishSession(const std::shared_ptr<Session> &s) {
   const hts_browser_login_id id = s->id;
+  /* DestroyWindow() and EnableWindow() send to the host's window procedure, and a pumping
+     call made from there must answer BUSY too. */
+  CallbackScope whole;
 
   s->state = Session::Finishing;
-  /* Before the window that hosts it, which is the order Microsoft's own sample uses. */
+  /* Close the controller before its host window, as Microsoft's sample does. */
   if (s->controller) {
     s->controller->Close();
     s->controller.Reset();
@@ -1101,37 +1197,31 @@ static void finishSession(const std::shared_ptr<Session> &s) {
     s->font = NULL;
   }
   releaseParent(s->parent);
+  unlockWipe(s->key, s->wipe);
 
-  deliverLive(s);
-  {
-    CallbackScope scope;
-
-    for (size_t i = 0; s->onPage != NULL && i < s->pages.size(); i++) {
-      if (!s->onPage(s->ctx, s->pages[i].c_str()))
+  deliverHostCalls(s);
+  for (size_t i = 0; s->onPage != NULL && i < s->pages.size(); i++) {
+    if (!s->onPage(s->ctx, s->pages[i].c_str()))
+      break;
+  }
+  if (s->onInfo != NULL) {
+    if (!s->userAgent.empty())
+      s->onInfo(s->ctx, "user-agent", s->userAgent.c_str());
+    if (!s->finalUrl.empty())
+      s->onInfo(s->ctx, "final-url", s->finalUrl.c_str());
+    if (!s->windowSize.empty())
+      s->onInfo(s->ctx, "window-size", s->windowSize.c_str());
+  }
+  if (s->onCookie != NULL && isHarvest(s->result)) {
+    for (size_t i = 0; i < s->cookies.size(); i++) {
+      const hts_browser_login_cookie one = cookieView(s->cookies[i]);
+      if (!s->onCookie(s->ctx, &one))
         break;
-    }
-    if (s->onInfo != NULL) {
-      if (!s->userAgent.empty())
-        s->onInfo(s->ctx, "user-agent", s->userAgent.c_str());
-      if (!s->finalUrl.empty())
-        s->onInfo(s->ctx, "final-url", s->finalUrl.c_str());
-      if (!s->windowSize.empty())
-        s->onInfo(s->ctx, "window-size", s->windowSize.c_str());
-    }
-    if (s->onCookie != NULL && isHarvest(s->result)) {
-      for (size_t i = 0; i < s->cookies.size(); i++) {
-        const hts_browser_login_cookie one = cookieView(s->cookies[i]);
-        if (!s->onCookie(s->ctx, &one))
-          break;
-      }
     }
   }
   trace(id, BL_EV_CLOSE, std::string(), s->result, std::string());
   g_sessions.erase(id);
-  {
-    CallbackScope scope;
-    s->onFinished(s->ctx, id, s->result);
-  }
+  s->onFinished(s->ctx, id, s->result);
   if (id == g_runId) {
     g_runDone = true;
     g_runResult = s->result;
@@ -1153,7 +1243,7 @@ static void doWork(void) {
 
     if (!s)
       continue;
-    deliverLive(s);
+    deliverHostCalls(s);
     s = findSession(ids[i]);
     if (s && s->state == Session::Ending && s->ready)
       finishSession(s);
@@ -1172,9 +1262,9 @@ static void drainCloseQueue(void) {
     if (!s)
       continue;
     if (queue[i].second == HTS_BL_CLOSE_DISCARD)
-      requestEnd(s, HTS_BL_RESULT_DISCARDED, false);
+      requestEnd(s, HTS_BL_RESULT_DISCARDED);
     else
-      requestEnd(s, HTS_BL_RESULT_DONE_HOST, true);
+      requestEnd(s, HTS_BL_RESULT_DONE_HOST);
   }
 }
 
@@ -1186,12 +1276,13 @@ static void checkDeadlines(void) {
     Session *s = it.second.get();
 
     if (s->state == Session::Ending && !s->ready && s->deadline != 0 && now >= s->deadline) {
+      pinModule();
       s->result = HTS_BL_RESULT_BROWSER_GONE;
       s->cookies.clear();
       s->waitBrowser = s->waitWipe = false;
       s->ready = true;
     }
-    if (!s->live.empty() || (s->state == Session::Ending && s->ready))
+    if (!s->hostCalls.empty() || (s->state == Session::Ending && s->ready))
       pending = true;
   }
   if (pending)
@@ -1267,11 +1358,15 @@ static void navigateFromAddress(Session *s) {
   /* Navigate() refuses a bare host, which is most of what anyone types. */
   if (uri.find(L":/") == std::wstring::npos)
     uri = L"http://" + uri;
-  s->webview->Navigate(uri.c_str());
+  /* A page loaded during a FRESH wipe would keep what the wipe was meant to drop. */
+  if (g_wiping.count(s->key) != 0)
+    s->heldNav = uri;
+  else
+    s->webview->Navigate(uri.c_str());
 }
 
-static void pushLive(const std::shared_ptr<Session> &s, std::function<void()> call) {
-  s->live.push_back(call);
+static void pushHostCall(const std::shared_ptr<Session> &s, std::function<void()> call) {
+  s->hostCalls.push_back(call);
   kick();
 }
 
@@ -1280,16 +1375,15 @@ static void pushInfo(const std::shared_ptr<Session> &s, const char *key,
   const hts_browser_login_id id = s->id;
   const std::string k = key;
 
-  pushLive(s, [id, k, value]() {
+  pushHostCall(s, [id, k, value]() {
     const std::shared_ptr<Session> s = findSession(id);
-    if (s && s->onInfo != NULL) {
-      CallbackScope scope;
+    if (s && s->onInfo != NULL)
       s->onInfo(s->ctx, k.c_str(), value.c_str());
-    }
   });
 }
 
-static bool startWipe(const std::string &key, ICoreWebView2 *webview,
+/* Wipes WEBVIEW's profile under the lock TOKEN holds on KEY, and releases it when done. */
+static bool startWipe(const std::string &key, uint64_t token, ICoreWebView2 *webview,
                       std::function<void(bool)> done) {
   ComPtr<ICoreWebView2_13> webview13;
   ComPtr<ICoreWebView2Profile> profile;
@@ -1298,21 +1392,22 @@ static bool startWipe(const std::string &key, ICoreWebView2 *webview,
   if (webview == NULL || FAILED(webview->QueryInterface(IID_PPV_ARGS(&webview13)))
       || FAILED(webview13->get_Profile(&profile)) || !profile || FAILED(profile.As(&profile2)))
     return false;
-  g_wiping.insert(key);
 
   const HRESULT hr = profile2->ClearBrowsingDataAll(
-    Callback<ICoreWebView2ClearBrowsingDataCompletedHandler>([key, done](HRESULT wiped) -> HRESULT {
-      g_wiping.erase(key);
-      done(SUCCEEDED(wiped));
-      resumeHarvests(key);
-      return S_OK;
-    }).Get());
+    Callback<ICoreWebView2ClearBrowsingDataCompletedHandler>(
+      [key, token, done](HRESULT wiped) -> HRESULT {
+        const bool held = dropWipe(key, token);
 
-  if (FAILED(hr)) {
-    g_wiping.erase(key);
-    return false;
-  }
-  return true;
+        done(SUCCEEDED(wiped));
+        if (held) {
+          releaseHeldNav(key);
+          resumeHarvests(key);
+        }
+        return S_OK;
+      })
+      .Get());
+
+  return SUCCEEDED(hr);
 }
 
 /* Clear: on_clear with the cookies, then the whole profile wiped, then every open session
@@ -1322,19 +1417,21 @@ static void clearLogin(const std::shared_ptr<Session> &s) {
   const hts_browser_login_id id = s->id;
   const ComPtr<ICoreWebView2CookieManager> jar = cookieJar(s->webview.Get());
 
-  if (s->state != Session::Open || !jar || g_wiping.count(key) != 0 || harvestRunningOn(key))
+  if (s->state != Session::Open || !jar || harvestRunningOn(key))
     return;
-  /* Held from the click, so a second click while the cookies come in does nothing. */
-  g_wiping.insert(key);
 
-  const auto abandon = [key]() {
-    g_wiping.erase(key);
-    resumeHarvests(key);
-  };
+  /* Held from the click, so a second click while the cookies come in does nothing. */
+  const uint64_t token = lockWipe(key, false);
+
+  if (token == 0)
+    return;
+  s->wipe = token;
+
+  const auto abandon = [key, token]() { unlockWipe(key, token); };
   const HRESULT hr = jar->GetCookies(
     NULL,
     Callback<ICoreWebView2GetCookiesCompletedHandler>(
-      [id, key, abandon](HRESULT got, ICoreWebView2CookieList *list) -> HRESULT {
+      [id, key, token, abandon](HRESULT got, ICoreWebView2CookieList *list) -> HRESULT {
         const std::shared_ptr<Session> s = findSession(id);
         std::vector<BlCookie> held;
 
@@ -1343,7 +1440,7 @@ static void clearLogin(const std::shared_ptr<Session> &s) {
           return S_OK;
         }
         readCookies(list, &held);
-        pushLive(s, [id, key, held, abandon]() {
+        pushHostCall(s, [id, key, token, held, abandon]() {
           std::shared_ptr<Session> s = findSession(id);
 
           if (!s || s->state != Session::Open) {
@@ -1358,21 +1455,19 @@ static void clearLogin(const std::shared_ptr<Session> &s) {
               views.push_back(cookieView(held[i]));
             for (size_t i = 0; i < views.size(); i++)
               pointers.push_back(&views[i]);
-            CallbackScope scope;
             s->onClear(s->ctx, id, pointers.empty() ? NULL : &pointers[0], pointers.size());
           }
           s = findSession(id);
-          g_wiping.erase(key);
           if (!s || !s->webview
-              || !startWipe(key, s->webview.Get(), [id, key](bool) {
+              || !startWipe(key, token, s->webview.Get(), [id, key](bool) {
                    for (const auto &it : g_sessions) {
                      if (it.second->key == key && it.second->state == Session::Open
-                         && it.second->webview)
+                         && it.second->webview && it.second->heldNav.empty())
                        it.second->webview->Reload();
                    }
                    trace(id, BL_EV_CLEAR, std::string(), 0, std::string());
                  }))
-            resumeHarvests(key);
+            abandon();
         });
         return S_OK;
       })
@@ -1474,7 +1569,7 @@ static LRESULT CALLBACK frameProc(HWND window, UINT message, WPARAM wparam, LPAR
     if (s && s->state == Session::Open) {
       switch (LOWORD(wparam)) {
       case BL_ID_DONE:
-        requestEnd(s, HTS_BL_RESULT_DONE_BUTTON, true);
+        requestEnd(s, HTS_BL_RESULT_DONE_BUTTON);
         return 0;
       case BL_ID_GO:
         navigateFromAddress(s.get());
@@ -1484,12 +1579,10 @@ static LRESULT CALLBACK frameProc(HWND window, UINT message, WPARAM wparam, LPAR
         return 0;
       case BL_ID_HELP: {
         const hts_browser_login_id id = s->id;
-        pushLive(s, [id]() {
+        pushHostCall(s, [id]() {
           const std::shared_ptr<Session> s = findSession(id);
-          if (s && s->state == Session::Open && s->onHelp != NULL) {
-            CallbackScope scope;
+          if (s && s->state == Session::Open && s->onHelp != NULL)
             s->onHelp(s->ctx, id);
-          }
         });
         return 0;
       }
@@ -1503,7 +1596,7 @@ static LRESULT CALLBACK frameProc(HWND window, UINT message, WPARAM wparam, LPAR
   case WM_CLOSE:
     /* The close button harvests, like Done. */
     if (s)
-      requestEnd(s, HTS_BL_RESULT_DONE_WINDOW, true);
+      requestEnd(s, HTS_BL_RESULT_DONE_WINDOW);
     return 0;
   case WM_NCDESTROY:
     SetWindowLongPtrW(window, GWLP_USERDATA, 0);
@@ -1597,7 +1690,7 @@ static BOOL CALLBACK foreignProc(HWND window, LPARAM lparam) {
   wchar_t cls[64];
 
   if (GetWindow(window, GW_OWNER) != check->parent || !IsWindowVisible(window)
-      || (GetWindowLongW(window, GWL_STYLE) & WS_CAPTION) != WS_CAPTION)
+      || !IsWindowEnabled(window))
     return TRUE;
   if (GetClassNameW(window, cls, 64) > 0 && wcscmp(cls, BL_FRAME_CLASS) == 0)
     return TRUE;
@@ -1683,6 +1776,8 @@ static void watchBrowser(const std::shared_ptr<Session> &s) {
           if (s->mode == HTS_BL_PROFILE_MEMORY)
             g_keepers.erase(s->memName);
           browserGone(s, HTS_BL_RESULT_BROWSER_GONE);
+          /* Its wipe will never complete. */
+          unlockWipe(s->key, s->wipe);
         } else if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
                    && s->state == Session::Open) {
           /* The window stays, and Done still harvests. */
@@ -1754,7 +1849,7 @@ static void watchBrowser(const std::shared_ptr<Session> &s) {
         }
         if (!s->donePrefix.empty() && (success || status > 0)
             && here.compare(0, s->donePrefix.size(), s->donePrefix) == 0) {
-          requestEnd(s, HTS_BL_RESULT_DONE_BUTTON, true);
+          requestEnd(s, HTS_BL_RESULT_DONE_BUTTON);
           return S_OK;
         }
         if (!s->automation.empty())
@@ -1853,16 +1948,19 @@ static void onController(hts_browser_login_id id, HRESULT made,
     navigateStart(s);
     return;
   }
-  if (!startWipe(s->key, webview.Get(), [id](bool wiped) {
+  s->wipe = lockWipe(s->key, true);
+  if (!startWipe(s->key, s->wipe, webview.Get(), [id](bool wiped) {
         const std::shared_ptr<Session> s = findSession(id);
         if (!s)
           return;
-        if (wiped)
-          navigateStart(s);
-        else
+        if (!wiped)
           browserGone(s, HTS_BL_RESULT_NO_BROWSER);
-      }))
+        else if (s->heldNav.empty())
+          navigateStart(s);
+      })) {
+    unlockWipe(s->key, s->wipe);
     browserGone(s, HTS_BL_RESULT_NO_BROWSER);
+  }
 }
 
 static bool createController(const std::shared_ptr<Session> &s,
@@ -1894,7 +1992,7 @@ static bool startBrowser(const std::shared_ptr<Session> &s) {
 
   s->browserStarting = true;
   /* A MEMORY profile is created by its keeper, not by the shared environment. */
-  return withEnv(s->folder, s->mode == HTS_BL_PROFILE_MEMORY ? std::string("M:") : s->profile,
+  return withEnv(s->folder, s->profile, s->mode == HTS_BL_PROFILE_MEMORY,
                  [id](ICoreWebView2Environment *environment) {
                    const std::shared_ptr<Session> s = findSession(id);
 
@@ -1916,7 +2014,8 @@ static bool startBrowser(const std::shared_ptr<Session> &s) {
                      create();
                      return;
                    }
-                   withKeeper(environment, s->memName, s->key.substr(2), [id, create](bool ok) {
+                   withKeeper(environment, s->folder, s->memName, s->key.substr(2),
+                              [id, create](bool ok) {
                      const std::shared_ptr<Session> s = findSession(id);
                      if (!s)
                        return;
@@ -1963,7 +2062,7 @@ static hts_browser_login_id openSession(const hts_browser_login_request *request
     *result = HTS_BL_RESULT_BAD_REQUEST;
     return 0;
   }
-  /* Fields past our own size belong to a later ABI, and ours all end within SIZE_1. */
+  /* Fields past our size belong to a later ABI. */
   memset(&req, 0, sizeof(req));
   memcpy(&req, request, request->size < sizeof(req) ? request->size : sizeof(req));
   if (req.on_finished == NULL || !modeOk(req.profile_mode)
@@ -2046,14 +2145,12 @@ static hts_browser_login_id openSession(const hts_browser_login_request *request
 
   const hts_browser_login_id id = s->id;
 
-  pushLive(s, [id]() {
+  pushHostCall(s, [id]() {
     const std::shared_ptr<Session> s = findSession(id);
     if (s && !s->openDelivered) {
       s->openDelivered = true;
-      if (s->onOpen != NULL) {
-        CallbackScope scope;
+      if (s->onOpen != NULL)
         s->onOpen(s->ctx, id);
-      }
     }
   });
   trace(id, BL_EV_OPEN, s->url, 0, std::string());
@@ -2066,8 +2163,8 @@ static hts_browser_login_id HTS_BL_CALL apiOpen(const hts_browser_login_request 
   int32_t ignored;
   int32_t *const out = result != NULL ? result : &ignored;
 
-  /* An on_trace running inside open(), cookies() or forget(). */
-  if (g_inApi > 0 && g_inCallback > 0) {
+  /* open() from an on_trace inside another API call is BUSY. */
+  if (g_inApi > 0 && g_inTrace > 0) {
     *out = HTS_BL_RESULT_BUSY;
     return 0;
   }
@@ -2098,17 +2195,14 @@ static int32_t HTS_BL_CALL apiRun(const hts_browser_login_request *request) {
   /* on_open before the first pump, so the caller always has the id to close. */
   const std::shared_ptr<Session> s = findSession(id);
 
-  if (s && !s->live.empty()) {
-    const std::function<void()> open = s->live.front();
-    s->live.pop_front();
-    open();
-  }
+  if (s)
+    deliverHostCalls(s, 1);
   while (!g_runDone) {
     pumpOnce(100);
     if (g_quitSeen) {
       const std::shared_ptr<Session> left = findSession(id);
       if (left)
-        requestEnd(left, HTS_BL_RESULT_DISCARDED, false);
+        requestEnd(left, HTS_BL_RESULT_DISCARDED);
     }
   }
   g_runId = 0;
@@ -2196,7 +2290,7 @@ static int32_t HTS_BL_CALL apiCookies(const char *profile, int32_t profile_mode,
   if (live)
     readFrom(rd, live.Get());
   else {
-    const bool started = withEnv(folder, profile != NULL ? profile : "",
+    const bool started = withEnv(folder, profile != NULL ? profile : "", false,
                                  [rd](ICoreWebView2Environment *environment) {
       if (rd->abandoned || environment == NULL) {
         rd->done = true;
@@ -2234,6 +2328,8 @@ static int32_t HTS_BL_CALL apiCookies(const char *profile, int32_t profile_mode,
 
   while (!rd->done && GetTickCount64() < deadline)
     pumpOnce(50);
+  if (!rd->done)
+    pinModule();
   rd->abandoned = true;
   if (rd->temp) {
     rd->temp->Close();
@@ -2298,7 +2394,7 @@ static int32_t HTS_BL_CALL apiForget(const char *profile, int32_t profile_mode, 
       open.push_back(it.second);
   }
   for (size_t i = 0; i < open.size(); i++)
-    requestEnd(open[i], HTS_BL_RESULT_DISCARDED, false);
+    requestEnd(open[i], HTS_BL_RESULT_DISCARDED);
 
   const auto keeperBusy = [memName]() {
     const auto k = g_keepers.find(memName);
@@ -2310,6 +2406,10 @@ static int32_t HTS_BL_CALL apiForget(const char *profile, int32_t profile_mode, 
 
   while ((sessionsOn(key) || keeperBusy()) && GetTickCount64() < deadline)
     pumpOnce(50);
+  if (sessionsOn(key) || keeperBusy()) {
+    OutputDebugStringA("WhttBrowserLogin: forget() gave up waiting for its sessions to end\n");
+    pinModule();
+  }
 
   bool gone = true;
 
@@ -2497,6 +2597,8 @@ static int32_t HTS_BL_CALL testScreenshot(hts_browser_login_id id, const char *p
     }
   }
   endPump();
+  if (!rd->done)
+    pinModule();
   if (ended)
     return HTS_BL_RESULT_NO_SESSION;
   return rd->done && rd->ok ? HTS_BL_RESULT_OK : HTS_BL_RESULT_NO_BROWSER;

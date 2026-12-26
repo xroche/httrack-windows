@@ -159,7 +159,7 @@ static void HTS_BL_CALL takeInfo(void *ctx, const char *key, const char *value) 
     run->landed = value;
 }
 
-/* run() returns the result itself, so nothing is left to do here. */
+/* run() returns the result. */
 static void HTS_BL_CALL takeFinished(void *, hts_browser_login_id, int32_t) {
 }
 
