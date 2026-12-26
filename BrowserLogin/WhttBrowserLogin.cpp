@@ -2646,8 +2646,9 @@ static int32_t HTS_BL_CALL apiForget(const char *profile, int32_t profile_mode, 
   if (sessionsOn(key) || keeperBusy()) {
     OutputDebugStringA("WhttBrowserLogin: forget() gave up waiting for its sessions to end\n");
   }
-  /* Its sessions are gone, so a wipe still holding the profile has nobody left to wait for. */
-  wipesDied(key, false);
+  /* A folder wipe dies with the folder. A MEMORY wipe ends only with its shared browser. */
+  if (profile_mode != HTS_BL_PROFILE_MEMORY)
+    wipesDied(key, false);
 
   bool gone = true;
 
