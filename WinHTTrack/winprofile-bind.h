@@ -76,6 +76,12 @@ Please visit our Website: http://www.httrack.com
   CHECKBOX("Warc", maintab->m_option9.m_warc, 0)                               \
   CHECKBOX("WarcCdx", maintab->m_option9.m_warccdx, 0)                         \
   CHECKBOX("Wacz", maintab->m_option9.m_wacz, 0)                               \
+  TEXT("WarcMaxSize", maintab->m_option9.m_warcmaxsize, "")                    \
+  CHECKBOX("Manifest", maintab->m_option9.m_manifest, 0)                       \
+  CHECKBOX("Events", maintab->m_option9.m_events, 0)                           \
+  CHECKBOX("CleanUrls", maintab->m_option2.m_cleanurls, 0)                     \
+  CHECKBOX("KeepExtension", maintab->m_option2.m_keepext, 0)                   \
+  LIST("TypeCheck", maintab->m_option3.m_typecheck, 1)                         \
   CHECKBOX("Sitemap", maintab->m_option8.m_sitemap, 0)                         \
   TEXT("SitemapUrl", maintab->m_option8.m_sitemapurl, "")                      \
   TEXT("HostAlias", maintab->m_option8.m_hostalias, "")                        \
@@ -161,11 +167,11 @@ Please visit our Website: http://www.httrack.com
    still prints "ok". The engine's table is checked out fresh, so a row it gains for
    another front end moves WINPROFILE_SKIPPED_ROWS and reds this on purpose. The three key
    counts add up to WINPROFILE_KEY_COUNT. */
-#define WINPROFILE_BOUND_KEYS 101
+#define WINPROFILE_BOUND_KEYS 107
 #define WINPROFILE_HANDWRITTEN_KEYS 8
-#define WINPROFILE_SKIPPED_ROWS 26
-#define WINPROFILE_BINDING_CHECKS 533
-#define WINPROFILE_LIST_COMBO_COUNT 9
+#define WINPROFILE_SKIPPED_ROWS 24
+#define WINPROFILE_BINDING_CHECKS 564
+#define WINPROFILE_LIST_COMBO_COUNT 10
 
 /* The keys no binding can carry. These stay hand-written: ProfileFormat is a constant,
    Dos packs two checkboxes into one value, Category reads and writes different members,
@@ -194,6 +200,7 @@ Please visit our Website: http://www.httrack.com
   COMBO("CheckType", LISTDEF_7)                                                \
   COMBO("FollowRobotsTxt", LISTDEF_8)                                          \
   COMBO("LogType", LISTDEF_9)                                                  \
+  COMBO("TypeCheck", LANG_TYPECHECKLIST)                                       \
   COMBO("CurrentAction", LISTDEF_10)
 
 /* The one LIST key with no catalog list, because its three entries come from the .rc's

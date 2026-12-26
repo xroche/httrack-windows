@@ -39,6 +39,7 @@ struct WpStub_m_option3 {
   int      m_travel2;
   int      m_travel3;
   CString  m_stripquery;
+  int      m_typecheck;
 };
 struct WpStub_m_option9 {
   int      m_norecatch;
@@ -54,6 +55,9 @@ struct WpStub_m_option9 {
   int      m_changes;
   int      m_Cache2;
   int      m_logtype;
+  CString  m_warcmaxsize;
+  int      m_manifest;
+  int      m_events;
 };
 struct WpStub_m_option4 {
   int      m_remt;
@@ -87,6 +91,8 @@ struct WpStub_m_option2 {
   int      m_hidequery;
   int      m_nopurge;
   int      m_build;
+  int      m_cleanurls;
+  int      m_keepext;
   struct { CString m_BuildString; } Bopt;
 };
 struct WpStub_m_option10 {
@@ -213,6 +219,12 @@ static const struct { const char *key, *member; } wpWitness[] = {
   { "Warc", "maintab->m_option9.m_warc" },
   { "WarcCdx", "maintab->m_option9.m_warccdx" },
   { "Wacz", "maintab->m_option9.m_wacz" },
+  { "WarcMaxSize", "maintab->m_option9.m_warcmaxsize" },
+  { "Manifest", "maintab->m_option9.m_manifest" },
+  { "Events", "maintab->m_option9.m_events" },
+  { "CleanUrls", "maintab->m_option2.m_cleanurls" },
+  { "KeepExtension", "maintab->m_option2.m_keepext" },
+  { "TypeCheck", "maintab->m_option3.m_typecheck" },
   { "Sitemap", "maintab->m_option8.m_sitemap" },
   { "SitemapUrl", "maintab->m_option8.m_sitemapurl" },
   { "HostAlias", "maintab->m_option8.m_hostalias" },

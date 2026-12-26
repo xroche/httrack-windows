@@ -69,6 +69,7 @@ COptionTab3::COptionTab3() : CPropertyPage(COptionTab3::IDD)
 	m_cache = FALSE;
 	m_travel3 = -1;
 	m_stripquery = _T("");
+	m_typecheck = TYPECHECK_DEFAULT;
 	//}}AFX_DATA_INIT
   // only the modify-on-the-fly path ever writes it, and OnInitDialog reads it
   modify = 0;
@@ -93,6 +94,7 @@ void COptionTab3::DoDataExchange(CDataExchange* pDX)
 	DDX_Check(pDX, IDC_Cache, m_cache);
 	DDX_CBIndex(pDX, IDC_travel3, m_travel3);
 	DDX_Text(pDX, IDC_stripquery, m_stripquery);
+	DDX_CBIndex(pDX, IDC_typecheck, m_typecheck);
 	//}}AFX_DATA_MAP
 }
 
@@ -128,6 +130,8 @@ BOOL COptionTab3::OnInitDialog()
     GetDlgItem(IDC_STATIC_travel2) ->ModifyStyle(0,WS_DISABLED);
     GetDlgItem(IDC_stripquery)     ->ModifyStyle(0,WS_DISABLED);
     GetDlgItem(IDC_STATIC_stripquery)->ModifyStyle(0,WS_DISABLED);
+    GetDlgItem(IDC_typecheck)      ->ModifyStyle(0,WS_DISABLED);
+    GetDlgItem(IDC_STATIC_typecheck)->ModifyStyle(0,WS_DISABLED);
   } else {
     GetDlgItem(IDC_Cache)   ->ModifyStyle(WS_DISABLED,0);
     GetDlgItem(IDC_filter)  ->ModifyStyle(WS_DISABLED,0);
@@ -140,6 +144,8 @@ BOOL COptionTab3::OnInitDialog()
     GetDlgItem(IDC_STATIC_travel3) ->ModifyStyle(WS_DISABLED,0);
     GetDlgItem(IDC_stripquery)     ->ModifyStyle(WS_DISABLED,0);
     GetDlgItem(IDC_STATIC_stripquery)->ModifyStyle(WS_DISABLED,0);
+    GetDlgItem(IDC_typecheck)      ->ModifyStyle(WS_DISABLED,0);
+    GetDlgItem(IDC_STATIC_typecheck)->ModifyStyle(WS_DISABLED,0);
   }
   
   // Patcher l'interface pour les Français ;-)
@@ -157,6 +163,11 @@ BOOL COptionTab3::OnInitDialog()
     SetCombo(this,IDC_travel2,LISTDEF_6);
     SetCombo(this,IDC_travel3,LISTDEF_11);
   }
+
+  // the .rc holds no entries, so fill the list in every language and reselect
+  SetDlgItemTextLang(this, IDC_STATIC_typecheck, LANG_TYPECHECK);
+  SetCombo(this, IDC_typecheck, LANG_TYPECHECKLIST);
+  ((CComboBox *) GetDlgItem(IDC_typecheck))->SetCurSel(m_typecheck);
 	
 	return TRUE;  // return TRUE unless you set the focus to a control
 	              // EXCEPTION: OCX Property Pages should return FALSE
@@ -208,6 +219,7 @@ const char* COptionTab3::GetTip(int ID)
     case IDC_travel3:  return LANG(LANG_I11c); break;
     case IDC_windebug: return LANG_I1h; break;
     case IDC_stripquery: return LANG(LANG_STRIPQUERYTIP); break;
+    case IDC_typecheck: return LANG(LANG_TYPECHECKTIP); break;
   }
   return "";
 }
