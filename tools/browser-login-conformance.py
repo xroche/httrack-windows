@@ -1133,17 +1133,25 @@ class Driver:
         r = self.api.run(ctypes.byref(first.req))
         check(r == DONE_BUTTON, "NULL profile: login (got %d)" % r)
         self.configure()
-        second = Session(base + "/protected", None)
-        second.stop_after = 1
+        # Session cookies end with the browser, so the persistent one shows the sharing.
+        second = Session(base + "/", None)
         sid, _ = self.open(second)
-        check(
-            self.wait_nav(second, base + "/protected"),
-            "NULL profile: a second session is signed in",
-        )
-        check(self.state()["logins"] == 1, "NULL profile: no second login")
+        check(self.wait_nav(second, base), "NULL profile: a second session loads")
         self.api.close(sid, HARVEST)
         check(self.wait_end(second) and second.result == DONE_HOST, "NULL: harvest")
-        check(len(second.cookies) == 1, "on_cookie returning 0 takes no more")
+        mine, theirs = first.named("persist"), second.named("persist")
+        check(
+            mine and theirs and mine[0]["value"] == theirs[0]["value"],
+            "NULL profile: the second session has the first one's login cookie",
+        )
+        check(self.state()["logins"] == 1, "NULL profile: no second login")
+        third = Session(base + "/", None)
+        third.stop_after = 1
+        tid, _ = self.open(third)
+        self.wait_nav(third, base)
+        self.api.close(tid, HARVEST)
+        check(self.wait_end(third) and third.result == DONE_HOST, "NULL: third harvest")
+        check(len(third.cookies) == 1, "on_cookie returning 0 takes no more")
         r = self.api.forget(None, KEEP, 10000)
         check(r in (OK, DEFERRED), "forget(NULL): %d" % r)
 
