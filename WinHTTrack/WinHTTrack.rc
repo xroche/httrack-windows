@@ -630,14 +630,14 @@ BEGIN
     PUSHBUTTON      "Options",IDC_buildopt,202,45,78,10
     CONTROL         "DOS Names (8+3)",IDC_dos,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,60,112,9
     CONTROL         "ISO9660 Names",IDC_iso9660,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,136,60,112,9
-    CONTROL         "No error pages",IDC_errpage,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,75,269,9
-    CONTROL         "No external pages",IDC_external,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,90,269,9
-    CONTROL         "Hide passwords",IDC_hidepwd,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,105,269,9
-    CONTROL         "Hide query strings",IDC_hidequery,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,120,269,9
-    CONTROL         "Do not purge old files",IDC_nopurge,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,135,269,9
-    CONTROL         "Save pages as folders (clean URLs)",IDC_cleanurls,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,150,269,9
-    LTEXT           "Not available with a custom structure, short (8.3 or ISO 9660) names, self-contained pages, an MHT archive, or the file type check set to No.",IDC_STATIC_cleanurlsblocked,28,161,293,16,NOT WS_VISIBLE
-    CONTROL         "Keep the original file extensions",IDC_keepext,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,180,269,9
+    CONTROL         "No error pages",IDC_errpage,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,74,269,9
+    CONTROL         "No external pages",IDC_external,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,88,269,9
+    CONTROL         "Hide passwords",IDC_hidepwd,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,102,269,9
+    CONTROL         "Hide query strings",IDC_hidequery,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,116,269,9
+    CONTROL         "Do not purge old files",IDC_nopurge,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,130,269,9
+    CONTROL         "Save pages as folders (clean URLs)",IDC_cleanurls,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,144,269,9
+    LTEXT           "Only available with a site structure or a user-defined structure. Not available with 8.3 or ISO 9660 names, self-contained pages, an MHT archive, or without waiting for each file's type.",IDC_STATIC_cleanurlsblocked,28,155,293,32,NOT WS_VISIBLE
+    CONTROL         "Keep the original file extensions",IDC_keepext,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,188,269,9
 END
 
 IDD_OPTION7 DIALOG  0, 0, 315, 197
