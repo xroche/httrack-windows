@@ -1,0 +1,44 @@
+# Throwaway spike, never merged: does a WebView2 window run on a CI runner with nobody
+# logged in? It drives the master build's WhttBrowserLogin.dll against a local server.
+name: webview2-spike
+
+on:
+  push:
+    branches: [webview2-spike]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  spike:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Fetch the master build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51826762019 --name WinHTTrack-x64-Release --dir app
+          if (-not (Test-Path app/WhttBrowserLogin.dll)) { throw 'no WhttBrowserLogin.dll in the artifact' }
+
+      - name: Open the login window and harvest
+        shell: pwsh
+        run: |
+          python -m pip install --quiet pillow
+          python tools/webview2-spike.py app/WhttBrowserLogin.dll "$env:RUNNER_TEMP/shot.png"
+          if ($LASTEXITCODE -ne 0) { throw "spike failed with $LASTEXITCODE" }
+
+      - name: Upload the screenshot
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webview2-spike-${{ matrix.os }}
+          path: ${{ runner.temp }}/shot.png
