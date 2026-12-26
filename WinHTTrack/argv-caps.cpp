@@ -233,6 +233,11 @@ BOOL isCleanUrlsBlocked(const CString &structureFlag, BOOL shortNames, BOOL sing
 }
 
 // see Shell.h
+CString cleanUrlsStructureFlag(const char *choixdeb, const CString &build) {
+  return strcmp(choixdeb, "g") == 0 ? CString("N1003") : build;   // engine sets savename_type=1003 for -g
+}
+
+// see Shell.h
 const char *typeCheckFlag(int typeCheck) {
   switch(typeCheck) {
     case TYPECHECK_NO:      return "-%N0";
@@ -532,8 +537,22 @@ int argvCapsCheckCases(CString *err, int *nskipped) {
       }
       nchecks++;
     }
+    /* get-files mode must reach the rule as -N1003 whatever the Build page holds */
+    static const struct { const char *choixdeb, *build, *want; } mode[] = {
+      { "g", "", "N1003" }, { "w", "N0", "N0" }, { NULL, NULL, NULL }
+    };
+
+    for(int k=0 ; mode[k].choixdeb != NULL ; k++) {
+      if (cleanUrlsStructureFlag(mode[k].choixdeb, mode[k].build) != mode[k].want) {
+        snprintf(msg, sizeof(msg), "clean URLs in mode '%s' with '%s' did not judge '%s'",
+                 mode[k].choixdeb, mode[k].build, mode[k].want);
+        *err = msg;
+        return 0;
+      }
+      nchecks++;
+    }
   }
-  /* The type check list, from its row to the flag: swapping the two would pass everything else. */
+  /* The type check rows map to their flags: a swap of No and Updates passes every other check. */
   {
     static const struct { int row; const char *want; } rows[] = {
       { TYPECHECK_NO, "-%N0" }, { TYPECHECK_DEFAULT, "" }, { TYPECHECK_UPDATES, "-%D0" },

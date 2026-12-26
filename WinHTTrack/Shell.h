@@ -509,6 +509,9 @@ BOOL isWarcMaxSizeArgument(const CString &value);
 BOOL isCleanUrlsBlocked(const CString &structureFlag, BOOL shortNames, BOOL singleFile,
                         BOOL mailArchive, BOOL typeCheckOff);
 
+/* The -N fragment the engine ends up with: get-files mode ("g") forces -N1003. */
+CString cleanUrlsStructureFlag(const char *choixdeb, const CString &build);
+
 /* The engine flag for a TypeCheck row, or "" for the engine's default. */
 const char *typeCheckFlag(int typeCheck);
 

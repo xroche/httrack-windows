@@ -934,11 +934,10 @@ void compute_options() {
                   "reads as a command-line option.\nThe mirror will use the default naming.",
                   MB_OK | MB_ICONWARNING);
   }
-  // a profile can hold a state the greyed box could not reach; get-files mode is -N1003
+  // a profile can hold a state the greyed box could not reach
   ShellOptions->cleanurls =
     (maintab->m_option2.m_cleanurls
-     && !WhttCleanUrlsBlocked(strcmp(ShellOptions->choixdeb, "g") == 0 ? CString("N1003")
-                                                                         : ShellOptions->build,
+     && !WhttCleanUrlsBlocked(cleanUrlsStructureFlag(ShellOptions->choixdeb, ShellOptions->build),
                               maintab->m_option2.m_dos || maintab->m_option2.m_iso9660)) ? "1" : "";
   
   ShellOptions->filtre = "";
