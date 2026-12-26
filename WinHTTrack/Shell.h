@@ -495,6 +495,10 @@ BOOL setLiveScanRules(httrackp *opt, const CString &edited);
    hts_host_alias_rule_ok(), and short enough for argv. A rule it refuses aborts the mirror. */
 BOOL isHostAliasArgument(const CString &rule);
 
+/* The rules of the HostAlias FIELD that the launch leaves out, one per line, or ""
+   when every rule is sent. */
+CString refusedHostAliasRules(const CString &field);
+
 /* TRUE if VALUE may be handed to --single-file-max-size: positive, in range, and short
    enough for argv. A cap the engine refuses aborts the mirror. Exposed for --selftest. */
 BOOL isSingleFileMaxArgument(const CString &value);

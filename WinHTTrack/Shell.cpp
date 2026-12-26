@@ -859,6 +859,14 @@ void compute_options() {
   if(maintab->m_option8.m_sitemap) ShellOptions->sitemap = "1"; else ShellOptions->sitemap = "";
   ShellOptions->sitemapurl = maintab->m_option8.m_sitemapurl;
   ShellOptions->hostalias = maintab->m_option8.m_hostalias;
+  {
+    // the launch skips these rather than let the engine refuse the whole mirror
+    const CString refused = refusedHostAliasRules(ShellOptions->hostalias);
+
+    if (!refused.IsEmpty())
+      AfxMessageBox(CString(LANG(LANG_PROFILEIGNORED)) + "\r\n" + refused,
+                    MB_OK | MB_ICONWARNING);
+  }
   if(maintab->m_option9.m_singlefile) ShellOptions->singlefile = "1"; else ShellOptions->singlefile = "";
   ShellOptions->singlefilemax = maintab->m_option9.m_singlefilemax;
   if(maintab->m_option9.m_changes) ShellOptions->changes = "1"; else ShellOptions->changes = "";
@@ -2418,6 +2426,22 @@ static BOOL isHostAliasRule(const CString &rule) {
 BOOL isHostAliasArgument(const CString &rule) {
   // --host-alias takes an alias starting with a dash, so no dash test here (engine #1179)
   return isHostAliasRule(rule) && fitsEngineArgument(rule, HTS_URLMAXSIZE);
+}
+
+// see Shell.h
+CString refusedHostAliasRules(const CString &field) {
+  CStringArray rules;
+  CString refused;
+
+  splitRulesInArray(rules, field);
+  for(INT_PTR i = 0 ; i < rules.GetSize() ; i++) {
+    if (!isHostAliasArgument(rules[i])) {
+      if (!refused.IsEmpty())
+        refused += "\r\n";
+      refused += rules[i];
+    }
+  }
+  return refused;
 }
 
 // see Shell.h

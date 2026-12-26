@@ -1300,6 +1300,7 @@ BOOL CWinHTTrackApp::InitInstance()
       const struct { const char* name; const char* text; } keys[] = {
         { "LANG_LIVERULES", LANG(LANG_LIVERULES) },
         { "LANG_LIVERULESBAD", LANG(LANG_LIVERULESBAD) },
+        { "LANG_PROFILEIGNORED", LANG(LANG_PROFILEIGNORED) },
         /* The two copies of "Start": the second resolves only while the text pass
            still increments. */
         { "LANG_J9", LANG(LANG_J9) },
@@ -2002,6 +2003,24 @@ BOOL CWinHTTrackApp::InitInstance()
           fprintf(stderr, "FATAL: host-alias rule '%s' judged %s\n",
                   aliases[k].rule, aliases[k].want ? "bad, expected good"
                                                    : "good, expected bad");
+          fflush(stderr);
+          ExitProcess(3);
+        } else
+          nchecks++;
+      }
+      /* The launch warning lists exactly the rules the loop above refuses. */
+      static const struct { const char* field; const char* want; } fields[] = {
+        { "b.com=a.com\r\nx.com=y.com", "" },
+        { "b.com=a.com\r\nb.com\r\nx.com=y.com", "b.com" },
+        { "=a.com\r\nb.com=a.com\r\nb.com=", "=a.com\r\nb.com=" },
+        { NULL, NULL }
+      };
+      for(int k=0 ; fields[k].field != NULL ; k++) {
+        const CString got = refusedHostAliasRules(fields[k].field);
+
+        if (got != fields[k].want) {
+          fprintf(stderr, "FATAL: host-alias field '%s' refused '%s', expected '%s'\n",
+                  fields[k].field, (LPCSTR) got, fields[k].want);
           fflush(stderr);
           ExitProcess(3);
         } else
