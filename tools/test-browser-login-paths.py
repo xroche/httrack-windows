@@ -223,8 +223,22 @@ def main():
             "would leave a signed-in session on disk for ever"
         )
     checked += 1
-    if exit_ is None or "browserLoginForgetProfile(" not in exit_.group(1):
+    if exit_ is None or "browserLoginForgetAtExit(" not in exit_.group(1):
         sys.exit("ExitInstance() no longer removes this run's browser profile")
+    forget = re.search(
+        r"^void browserLoginForgetAtExit\(.*?^\}",
+        read(os.path.join(ROOT, "WinHTTrack", "browser-login.cpp")),
+        re.M | re.S,
+    )
+    if (
+        forget is None
+        or "removeTree(dir);" not in forget.group(0)
+        or "api->forget(profile, HTS_BL_PROFILE_KEEP," not in forget.group(0)
+    ):
+        sys.exit(
+            "browserLoginForgetAtExit() no longer has the helper forget the profile, "
+            "or no longer deletes it itself when no login ran"
+        )
     checked += 1
 
     # 4. The button has to reach them, so the calls have to sit inside the handler the
@@ -276,7 +290,7 @@ def main():
     # Reading the verdict is not telling the user: the warning has to be what the test
     # guards, or a login that wandered off would fill the box in silence.
     if not re.search(
-        r"if \(browserLoginMovedHost\([\s\S]{0,400}?AfxMessageBox\(",
+        r"if \(browserLoginMovedHost\([\s\S]{0,400}?browserLoginMessageBox\(parent, ",
         handler.group(1),
     ):
         sys.exit(
@@ -306,7 +320,8 @@ def main():
 
     # A cookie left out before the engine sees it may be the one carrying the login.
     if not re.search(
-        r"if \(made\.dropped > 0\) \{[^}]*LANG_BROWSERLOGINDROPPED[^}]*AfxMessageBox\(",
+        r"if \(made\.dropped > 0\) \{[^}]*LANG_BROWSERLOGINDROPPED[^}]*"
+        r"browserLoginMessageBox\(parent, ",
         handler.group(1),
     ):
         sys.exit("OnBrowserLogin() no longer says how many cookies were left out")

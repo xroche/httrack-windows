@@ -33,6 +33,7 @@ Please visit our Website: http://www.httrack.com
 #include "resource.h"
 #include "Shell.h"
 #include "DarkMode.h"
+#include "browser-login.h"
 
 
 IMPLEMENT_DYNCREATE(CMainFrame, CMDIFrameWnd)
@@ -42,6 +43,7 @@ BEGIN_MESSAGE_MAP(CMainFrame, CMDIFrameWnd)
 	ON_WM_CLOSE()
 	ON_WM_QUERYENDSESSION()
 	ON_WM_ENDSESSION()
+	ON_WM_TIMER()
 	//}}AFX_MSG_MAP
 END_MESSAGE_MAP()
 
@@ -170,8 +172,20 @@ void CMainFrame::InitialShowWindow(UINT nCmdShow)
 	ShowWindow(wp.showCmd);
 }
 
+/* Ticks while a close waits for a browser login to end. */
+#define LOGIN_TEARDOWN_TIMER 0x4c47
+#define LOGIN_TEARDOWN_MS 50
+
 void CMainFrame::OnClose()
 {
+	/* The login window is owned by this one, so it must end first. The timer, rather
+	   than a wait, lets the login's own end run. */
+	if (browserLoginBusy())
+	{
+		browserLoginCloseAll();
+		SetTimer(LOGIN_TEARDOWN_TIMER, LOGIN_TEARDOWN_MS, NULL);
+		return;
+	}
 	// before it is destroyed, save the position of the window
 	WINDOWPLACEMENT wp;
 	wp.length = sizeof wp;
@@ -210,8 +224,27 @@ BOOL CMainFrame::OnQueryEndSession()
 	return ending;
 }
 
+/* Repeats the close on every tick, then closes once the login is over. */
+void CMainFrame::OnTimer(UINT_PTR nIDEvent)
+{
+	if (nIDEvent != LOGIN_TEARDOWN_TIMER)
+	{
+		CMDIFrameWnd::OnTimer(nIDEvent);
+		return;
+	}
+	if (browserLoginBusy())
+	{
+		browserLoginCloseAll();
+		return;
+	}
+	KillTimer(LOGIN_TEARDOWN_TIMER);
+	PostMessage(WM_CLOSE);
+}
+
 void CMainFrame::OnEndSession(BOOL bEnding)
 {
+	if (bEnding)
+		browserLoginCloseAll();   /* best effort: the process ends on return */
 	SessionEndStop(bEnding);   /* the end that skipped the query */
 	CMDIFrameWnd::OnEndSession(bEnding);
 }

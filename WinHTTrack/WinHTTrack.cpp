@@ -1294,6 +1294,24 @@ BOOL CWinHTTrackApp::InitInstance()
       }
       printf("browser login helpers ok on %d checks\n", nchecks);
     }
+    /* The host's duties toward the helper: the session it tracks, the close it sends,
+       and what a login that did not harvest leaves behind. */
+    {
+      CString err;
+      const int nchecks = browserLoginHostCheckCases(&err);
+
+      if (nchecks == 0) {
+        fprintf(stderr, "FATAL: browser login host: %s\n", (LPCSTR) err);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      if (nchecks != 23) {
+        fprintf(stderr, "FATAL: browser login host ran %d checks, expected 23\n", nchecks);
+        fflush(stderr);
+        ExitProcess(3);
+      }
+      printf("browser login host ok on %d checks\n", nchecks);
+    }
     /* A key the engine's catalog stops carrying shows the wrong label rather than
        failing, so CI reads it here. */
     {
@@ -4177,11 +4195,10 @@ LRESULT CWinHTTrackApp::ProcessWndProcException(CException* e, const MSG* pMsg) 
 
 int CWinHTTrackApp::ExitInstance() 
 {
-  /* A browser profile holds a signed-in session, so it goes with the program. The
-     browser outlives the window it drew, so this often fails and the sweep at the next
-     startup is what finally gets it. */
-  browserLoginForgetProfile(browserLoginProfileDir(browserLoginUserDir(),
-                                                   GetCurrentProcessId()));
+  /* A browser profile holds a signed-in session, so it goes with the program. A folder
+     the browser still holds is left to the startup sweep. */
+  browserLoginForgetAtExit(browserLoginProfileDir(browserLoginUserDir(),
+                                                  GetCurrentProcessId()));
   LANG_DELETE();
 
   /* Uninitialize */

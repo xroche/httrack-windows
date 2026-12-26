@@ -918,11 +918,13 @@ BOOL Wid1::WriteBrowserLoginsForSave()
 void Wid1::OnBrowserLogin()
 {
   const BrowserLoginState ready = browserLoginLoad();
+  /* The top-level window, so the wizard cannot move on or switch project meanwhile. */
+  const HWND parent = GetTopLevelParent()->m_hWnd;
   CString box, said;
   int begin, end, caret, caretEnd;
 
   if (ready != BrowserLoginReady) {
-    AfxMessageBox(browserLoginWhy(ready), MB_OK | MB_ICONWARNING);
+    browserLoginMessageBox(parent, browserLoginWhy(ready), MB_OK | MB_ICONWARNING);
     return;
   }
   GetDlgItemText(IDC_URL, box);
@@ -930,19 +932,21 @@ void Wid1::OnBrowserLogin()
   const CString typed = browserLoginPickAddress(box, caret, &begin, &end);
 
   BrowserLoginHarvest got;
-  /* The top-level window, so the wizard cannot move on or switch project meanwhile.
-     One profile per run of the program, so a second login in this session finds the
+  /* One profile per run of the program, so a second login in this session finds the
      user still signed in, and nothing of it survives the program closing. */
   const int32_t result =
-    browserLoginRun(GetTopLevelParent()->m_hWnd, typed,
+    browserLoginRun(parent, typed,
                     browserLoginProfileDir(browserLoginUserDir(), GetCurrentProcessId()),
                     got);
 
+  /* Discarded only by the program closing, which wants no question. */
+  if (result == HTS_BL_RESULT_DISCARDED)
+    return;
   if (!browserLoginHarvested(result)) {
     said.Format(browserLoginText(LANG(LANG_BROWSERLOGINFAILED),
                                  "The browser did not open: %s."),
                 browserLoginRunWhy(result));
-    AfxMessageBox(said, MB_OK | MB_ICONWARNING);
+    browserLoginMessageBox(parent, said, MB_OK | MB_ICONWARNING);
     return;
   }
   /* The box is saved in clear, so keep only the safe part of the landed address. */
@@ -957,7 +961,7 @@ void Wid1::OnBrowserLogin()
                                  "A login cannot be saved for this address, so "
                                  "nothing was kept."),
                 (LPCSTR) made.error);
-    AfxMessageBox(said, MB_OK | MB_ICONWARNING);
+    browserLoginMessageBox(parent, said, MB_OK | MB_ICONWARNING);
     return;
   }
   got.bundleName = made.name;
@@ -969,7 +973,7 @@ void Wid1::OnBrowserLogin()
                                  "The browser finished on %s, not on the site you "
                                  "started from. Check the address before you go on."),
                 (LPCSTR) landed);
-    AfxMessageBox(said, MB_OK | MB_ICONWARNING);
+    browserLoginMessageBox(parent, said, MB_OK | MB_ICONWARNING);
   }
   SetDlgItemTextCP(this, IDC_URL, browserLoginSplice(box, begin, end, made.url));
   if (made.dropped > 0) {
@@ -977,21 +981,22 @@ void Wid1::OnBrowserLogin()
                                  "%d of the browser's cookies were left out, because "
                                  "the engine would not read them."),
                 made.dropped);
-    AfxMessageBox(said, MB_OK | MB_ICONINFORMATION);
+    browserLoginMessageBox(parent, said, MB_OK | MB_ICONINFORMATION);
   }
   if (made.cookies == 0) {
-    AfxMessageBox(browserLoginText(LANG(LANG_BROWSERLOGINNONE),
-                                   "The browser came back with no cookies. The address "
-                                   "and the browser identity are saved with the project "
-                                   "when the wizard finishes."),
-                  MB_OK | MB_ICONINFORMATION);
+    browserLoginMessageBox(parent,
+                           browserLoginText(LANG(LANG_BROWSERLOGINNONE),
+                                            "The browser came back with no cookies. The "
+                                            "address and the browser identity are saved "
+                                            "with the project when the wizard finishes."),
+                           MB_OK | MB_ICONINFORMATION);
     return;
   }
   said.Format(browserLoginText(LANG(LANG_BROWSERLOGINGOTFINISH),
                                "Cookies collected: %d. They are saved with the "
                                "project when the wizard finishes."),
               made.cookies);
-  AfxMessageBox(said, MB_OK | MB_ICONINFORMATION);
+  browserLoginMessageBox(parent, said, MB_OK | MB_ICONINFORMATION);
 }
 
 void Wid1::Onlogin2() 
