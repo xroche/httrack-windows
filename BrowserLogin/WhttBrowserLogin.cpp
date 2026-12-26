@@ -1126,7 +1126,7 @@ static void requestEnd(const std::shared_ptr<Session> &s, int32_t result) {
 
   if (s->frame != NULL && GetClientRect(s->frame, &rc)) {
     const int dpi = windowDpi(s->frame);
-    const int top = viewTop(s);
+    const int top = viewTop(s.get());
     char size[64];
 
     snprintf(size, sizeof(size), "%dx%d", MulDiv(rc.right, 96, dpi),
