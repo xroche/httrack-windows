@@ -30,6 +30,7 @@ Please visit our Website: http://www.httrack.com
 #include "stdafx.h"
 #include "Shell.h"
 #include "trans.h"
+#include "schedule-time.h"
 
 extern "C" {
   #include "HTTrackInterface.h"
@@ -362,6 +363,22 @@ void Ctrans::OnSelchangerasid()
 BOOL Ctrans::OnWizardFinish( )
 {
   BOOL DoLaunchMirror = ((CButton*)GetDlgItem(IDC_select_start))->GetCheck();
+
+  /* An empty minute or second reads as 0, and a field out of range is refused. */
+  {
+    CString hh, mm, ss;
+    int x, y, z;
+
+    GetDlgItemText(IDC_hh, hh);
+    GetDlgItemText(IDC_mm, mm);
+    GetDlgItemText(IDC_ss, ss);
+    if (!hh.IsEmpty() && (!scheduleField(hh, 23, &x) || !scheduleField(mm, 59, &y)
+                          || !scheduleField(ss, 59, &z))) {
+      AfxMessageBox("The start time is not valid: the hour goes from 0 to 23, and the "
+                    "minutes and seconds from 0 to 59.", MB_OK | MB_ICONWARNING);
+      return 0;
+    }
+  }
 
 	// TODO: Add extra validation here
   int r = m_ctlrasid.GetCurSel();
