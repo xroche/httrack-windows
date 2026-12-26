@@ -242,6 +242,10 @@
     <ClCompile Include="$(HttrackRoot)\src\md5.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <!-- htsmd5.c calls hts_hex_encode, which libhttrack does not export. -->
+    <ClCompile Include="$(HttrackRoot)\src\htsshared.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
   </ItemGroup>
 
   <ItemGroup>
