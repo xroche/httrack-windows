@@ -636,7 +636,7 @@ BEGIN
     CONTROL         "Hide query strings",IDC_hidequery,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,120,269,9
     CONTROL         "Do not purge old files",IDC_nopurge,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,135,269,9
     CONTROL         "Save pages as folders (clean URLs)",IDC_cleanurls,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,150,269,9
-    LTEXT           "Not available with a custom structure, short (8.3 or ISO 9660) names, a single-file or MHT archive, or the file type check set to No.",IDC_STATIC_cleanurlsblocked,28,161,293,16,NOT WS_VISIBLE
+    LTEXT           "Not available with a custom structure, short (8.3 or ISO 9660) names, self-contained pages, an MHT archive, or the file type check set to No.",IDC_STATIC_cleanurlsblocked,28,161,293,16,NOT WS_VISIBLE
     CONTROL         "Keep the original file extensions",IDC_keepext,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,180,269,9
 END
 
