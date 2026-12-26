@@ -2011,8 +2011,9 @@ BOOL CWinHTTrackApp::InitInstance()
       /* The launch warning lists exactly the rules the loop above refuses. */
       static const struct { const char* field; const char* want; } fields[] = {
         { "b.com=a.com\r\nx.com=y.com", "" },
-        { "b.com=a.com\r\nb.com\r\nx.com=y.com", "b.com" },
-        { "=a.com\r\nb.com=a.com\r\nb.com=", "=a.com\r\nb.com=" },
+        /* the blanks around "," and "=" glue the first rule, which a plain split breaks */
+        { "a.com , b.com = c.com\r\nb.com", "b.com" },
+        { "=a.com b.com\tb.com=", "=a.com\r\nb.com\r\nb.com=" },
         { NULL, NULL }
       };
       for(int k=0 ; fields[k].field != NULL ; k++) {
