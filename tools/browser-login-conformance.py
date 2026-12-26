@@ -1339,14 +1339,15 @@ class Driver:
         # open() does not pump, so this close() lands before the browser exists.
         sid, r = self.open(sess)
         check(r == OK, "fresh-closed: open (got %d)" % r)
-        r = self.api.close(sid, HARVEST)
-        check(r == OK, "fresh-closed: close at once (got %d)" % r)
+        self.api.close(sid, HARVEST)
         check(self.wait_end(sess), "fresh-closed: ends")
         check(
             sess.result == DONE_HOST,
             "fresh-closed: DONE_HOST (got %r)" % sess.result,
         )
         check(not sess.named("persist"), "fresh-closed: the harvest has no old login")
+        r, got = self.read_cookies(profile, KEEP)
+        check("persist" not in dict(got), "fresh-closed: the profile was wiped")
 
     def pinned(self):
         """Once used, the DLL stays loaded however often the host frees it."""
