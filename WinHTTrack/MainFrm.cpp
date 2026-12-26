@@ -182,10 +182,12 @@ void CMainFrame::OnClose()
 	   than a wait, lets the login's own end run. */
 	if (browserLoginBusy())
 	{
-		browserLoginCloseAll();
+		browserLoginCloseOpen();
 		SetTimer(LOGIN_TEARDOWN_TIMER, LOGIN_TEARDOWN_MS, NULL);
 		return;
 	}
+	/* A tick left armed would post a second close into the question below. */
+	KillTimer(LOGIN_TEARDOWN_TIMER);
 	// before it is destroyed, save the position of the window
 	WINDOWPLACEMENT wp;
 	wp.length = sizeof wp;
@@ -224,7 +226,7 @@ BOOL CMainFrame::OnQueryEndSession()
 	return ending;
 }
 
-/* Repeats the close on every tick, then closes once the login is over. */
+/* Asks the login to close on each tick, then closes this window. */
 void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 {
 	if (nIDEvent != LOGIN_TEARDOWN_TIMER)
@@ -234,7 +236,7 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 	}
 	if (browserLoginBusy())
 	{
-		browserLoginCloseAll();
+		browserLoginCloseOpen();
 		return;
 	}
 	KillTimer(LOGIN_TEARDOWN_TIMER);
@@ -244,7 +246,7 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 void CMainFrame::OnEndSession(BOOL bEnding)
 {
 	if (bEnding)
-		browserLoginCloseAll();   /* best effort: the process ends on return */
+		browserLoginCloseOpen();   /* best effort, because the process ends on return */
 	SessionEndStop(bEnding);   /* the end that skipped the query */
 	CMDIFrameWnd::OnEndSession(bEnding);
 }

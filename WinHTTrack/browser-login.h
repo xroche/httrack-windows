@@ -94,13 +94,12 @@ const char *browserLoginRunWhy(int32_t result);
    main window must not be destroyed meanwhile. UI thread only. */
 BOOL browserLoginBusy(void);
 
-/* Asks the open login window, if any, to close and keep nothing. It returns at once, and
-   the login ends later, so a caller polls browserLoginBusy() on a timer, calling this
-   again on each tick. Never wait for the end inside a callback. */
-void browserLoginCloseAll(void);
+/* Asks the open login window, if any, to close and keep nothing. It returns at once and
+   the login ends later, so a caller polls browserLoginBusy() on a timer and asks again on
+   each tick. */
+void browserLoginCloseOpen(void);
 
-/* A message box for a login, owned by PARENT, the window the login was parented to, and
-   application-modal. browserLoginBusy() is TRUE while it is up. */
+/* Shows a box owned by PARENT, the login's parent. browserLoginBusy() is TRUE meanwhile. */
 int browserLoginMessageBox(HWND parent, LPCSTR text, UINT flags);
 
 /* The page the browser opens first: the first address of URLS, given the scheme the
@@ -139,13 +138,13 @@ CString browserLoginProfileRoot(const CString &localAppData);
    a sweep never removes a folder it did not create. */
 BOOL browserLoginStaleProfile(const CString &name, unsigned long *run);
 
-/* Removes a profile folder, best effort. The browser process outlives the window it
-   drew, so this often fails and browserLoginSweepProfiles() is what finally gets it. */
+/* Removes a profile folder, best effort. A folder the browser still holds is left to
+   browserLoginSweepProfiles(). */
 void browserLoginForgetProfile(const CString &dir);
 
-/* Has the helper forget the profile folder DIR at exit, which waits a bounded time for
-   the browser to let go of it. Falls back to browserLoginForgetProfile() when no login
-   loaded the helper. Call it once no window of the program is left. */
+/* Has the helper forget the profile folder DIR, waiting a bounded time for the browser
+   to let go of it, or removes DIR itself when no helper was loaded. Call it once no window
+   of the program is left. */
 void browserLoginForgetAtExit(const CString &dir);
 
 /* Removes every profile left by a run that is no longer going. Call it at startup: a

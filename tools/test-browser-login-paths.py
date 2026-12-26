@@ -232,13 +232,49 @@ def main():
     )
     if (
         forget is None
-        or "removeTree(dir);" not in forget.group(0)
+        or "browserLoginForgetProfile(dir);" not in forget.group(0)
         or "api->forget(profile, HTS_BL_PROFILE_KEEP," not in forget.group(0)
     ):
         sys.exit(
             "browserLoginForgetAtExit() no longer has the helper forget the profile, "
             "or no longer deletes it itself when no login ran"
         )
+
+    # The main window owns the login window, so it must not go while a login is open.
+    frame = read(os.path.join(ROOT, "WinHTTrack", "MainFrm.cpp"))
+    for pattern, why in (
+        (
+            r"void CMainFrame::OnClose\(\)\n\{\n\t/\*[^*]*\*/\n"
+            r"\tif \(browserLoginBusy\(\)\)\n\t\{\n\t\tbrowserLoginCloseOpen\(\);\n"
+            r"\t\tSetTimer\(LOGIN_TEARDOWN_TIMER, LOGIN_TEARDOWN_MS, NULL\);\n"
+            r"\t\treturn;\n\t\}\n(?:\t/\*[^*]*\*/\n)?\tKillTimer\(LOGIN_TEARDOWN_TIMER\);",
+            "CMainFrame::OnClose() no longer waits for an open browser login",
+        ),
+        (
+            r"if \(browserLoginBusy\(\)\)\n\t\{\n\t\tbrowserLoginCloseOpen\(\);\n"
+            r"\t\treturn;\n\t\}\n\tKillTimer\(LOGIN_TEARDOWN_TIMER\);\n"
+            r"\tPostMessage\(WM_CLOSE\);",
+            "CMainFrame::OnTimer() no longer closes only once the login is over",
+        ),
+    ):
+        if not re.search(pattern, frame):
+            sys.exit(why)
+        checked += 1
+    # A login the closing program discarded must not raise a box or a new browser.
+    if not re.search(
+        r"if \(result == HTS_BL_RESULT_DISCARDED\)\n\s*return;\n\s*"
+        r"if \(!browserLoginHarvested\(result\)\)",
+        read(os.path.join(ROOT, "WinHTTrack", "Wid1.cpp")),
+    ):
+        sys.exit("OnBrowserLogin() answers a discarded login with a box again")
+    checked += 1
+    if not re.search(
+        r"if \(result == HTS_BL_RESULT_DISCARDED\) \{\n\s*"
+        r"while \(WhttReloginTake\(&p\)\)\n\s*WhttReloginGiveUp\(p\.bundle\);\n\s*break;",
+        read(os.path.join(ROOT, "WinHTTrack", "inprogress.cpp")),
+    ):
+        sys.exit("OnRelogin() opens another browser after the program discarded one")
+    checked += 1
     checked += 1
 
     # 4. The button has to reach them, so the calls have to sit inside the handler the

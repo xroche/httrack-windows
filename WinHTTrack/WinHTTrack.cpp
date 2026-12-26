@@ -1294,8 +1294,7 @@ BOOL CWinHTTrackApp::InitInstance()
       }
       printf("browser login helpers ok on %d checks\n", nchecks);
     }
-    /* The host's duties toward the helper: the session it tracks, the close it sends,
-       and what a login that did not harvest leaves behind. */
+    /* The host's side of the helper contract. */
     {
       CString err;
       const int nchecks = browserLoginHostCheckCases(&err);
@@ -1305,8 +1304,8 @@ BOOL CWinHTTrackApp::InitInstance()
         fflush(stderr);
         ExitProcess(3);
       }
-      if (nchecks != 23) {
-        fprintf(stderr, "FATAL: browser login host ran %d checks, expected 23\n", nchecks);
+      if (nchecks != 28) {
+        fprintf(stderr, "FATAL: browser login host ran %d checks, expected 28\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }

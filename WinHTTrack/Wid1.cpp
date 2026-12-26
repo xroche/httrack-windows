@@ -918,7 +918,7 @@ BOOL Wid1::WriteBrowserLoginsForSave()
 void Wid1::OnBrowserLogin()
 {
   const BrowserLoginState ready = browserLoginLoad();
-  /* The top-level window, so the wizard cannot move on or switch project meanwhile. */
+  /* Parent to the top-level window, so the wizard cannot move on meanwhile. */
   const HWND parent = GetTopLevelParent()->m_hWnd;
   CString box, said;
   int begin, end, caret, caretEnd;
@@ -939,7 +939,7 @@ void Wid1::OnBrowserLogin()
                     browserLoginProfileDir(browserLoginUserDir(), GetCurrentProcessId()),
                     got);
 
-  /* Discarded only by the program closing, which wants no question. */
+  /* Only the program closing discards a login, and it wants no message box. */
   if (result == HTS_BL_RESULT_DISCARDED)
     return;
   if (!browserLoginHarvested(result)) {
