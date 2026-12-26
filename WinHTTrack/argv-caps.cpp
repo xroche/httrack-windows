@@ -40,6 +40,7 @@ Please visit our Website: http://www.httrack.com
 #include "mfc-test-stubs.h"          /* CString, and the engine calls as the harness sees them */
 #include "argv-caps-engine-macros.h" /* the caps, copied out of the engine by the harness */
 #include "accept-rows.h"
+#include "typecheck-rows.h"
 BOOL engineTakesValue(const char *option, const CString &value);   /* the harness's stub */
 #else
 #include "stdafx.h"
@@ -211,6 +212,33 @@ BOOL isSingleFileMaxArgument(const CString &value) {
   v = strtoll((LPCSTR) value, &end, 10);
   // leading zeros keep the value small however long the string is, so argv still caps it
   return *end == '\0' && errno != ERANGE && v > 0 && fitsEngineArgument(value, HTS_CDLMAXSIZE);
+}
+
+// see Shell.h
+BOOL isWarcMaxSizeArgument(const CString &value) {
+  return isSingleFileMaxArgument(value);   // the same parse: a positive LLint in an argv token
+}
+
+// see Shell.h
+BOOL isCleanUrlsBlocked(const CString &structureFlag, BOOL shortNames, BOOL singleFile,
+                        BOOL mailArchive, BOOL typeCheckOff) {
+  // the engine's clean_urls_conflict() refuses -N<n> when n > 0 and not a multiple of 100
+  if (structureFlag.GetLength() > 1 && structureFlag[0] == 'N') {
+    const long n = strtol((LPCSTR) structureFlag + 1, NULL, 10);
+
+    if (n > 0 && n % 100 != 0)
+      return TRUE;
+  }
+  return shortNames || singleFile || mailArchive || typeCheckOff;
+}
+
+// see Shell.h
+const char *typeCheckFlag(int typeCheck) {
+  switch(typeCheck) {
+    case TYPECHECK_NO:      return "-%N0";
+    case TYPECHECK_UPDATES: return "-%D0";
+    default:                return "";   // the engine's default, also for an unknown value
+  }
 }
 
 // see Shell.h
@@ -445,6 +473,77 @@ int argvCapsCheckCases(CString *err, int *nskipped) {
         snprintf(msg, sizeof(msg), "max retry-after '%s' (%d chars) judged %s",
                  (LPCSTR) value.Left(40), (int) value.GetLength(),
                  delays[k].want ? "bad, expected good" : "good, expected bad");
+        *err = msg;
+        return 0;
+      }
+      nchecks++;
+    }
+  }
+  /* The WARC segment size: zero means one file, so it sends nothing. */
+  {
+    static const struct { const char *value; BOOL want; } sizes[] = {
+      { "1000000000", TRUE }, { "0", FALSE }, { "", FALSE }, { "1e9", FALSE },
+      { "-5", FALSE }, { "99999999999999999999", FALSE },
+      { NULL, FALSE }
+    };
+
+    for(int k=0 ; sizes[k].value != NULL ; k++) {
+      if (isWarcMaxSizeArgument(sizes[k].value) != sizes[k].want) {
+        snprintf(msg, sizeof(msg), "WARC segment size '%s' judged %s", sizes[k].value,
+                 sizes[k].want ? "bad, expected good" : "good, expected bad");
+        *err = msg;
+        return 0;
+      }
+      nchecks++;
+    }
+  }
+  /* Each --clean-urls blocker alone and in pairs, plus the structures that allow it. */
+  {
+    static const struct { const char *flag; BOOL shortNames, singleFile, mailArchive,
+                          typeCheckOff, want; } clean[] = {
+      { "", FALSE, FALSE, FALSE, FALSE, FALSE },   /* the default, or a user-defined format */
+      { "N0", FALSE, FALSE, FALSE, FALSE, FALSE },
+      { "N100", FALSE, FALSE, FALSE, FALSE, FALSE },
+      { "N1", FALSE, FALSE, FALSE, FALSE, TRUE },
+      { "N5", FALSE, FALSE, FALSE, FALSE, TRUE },
+      { "N99", FALSE, FALSE, FALSE, FALSE, TRUE },
+      { "N101", FALSE, FALSE, FALSE, FALSE, TRUE },
+      { "N199", FALSE, FALSE, FALSE, FALSE, TRUE },
+      { "N1003", FALSE, FALSE, FALSE, FALSE, TRUE },   /* what get-files mode uses */
+      { "", FALSE, TRUE, FALSE, FALSE, TRUE },
+      { "N100", FALSE, FALSE, TRUE, FALSE, TRUE },
+      { "N0", TRUE, TRUE, FALSE, FALSE, TRUE },   /* two blockers must not cancel out */
+      { "N0", TRUE, FALSE, FALSE, FALSE, TRUE },
+      { "N0", FALSE, TRUE, FALSE, FALSE, TRUE },
+      { "N0", FALSE, FALSE, TRUE, FALSE, TRUE },
+      { "N0", FALSE, FALSE, FALSE, TRUE, TRUE },
+      { NULL, FALSE, FALSE, FALSE, FALSE, FALSE }
+    };
+
+    for(int k=0 ; clean[k].flag != NULL ; k++) {
+      if (isCleanUrlsBlocked(clean[k].flag, clean[k].shortNames, clean[k].singleFile,
+                             clean[k].mailArchive, clean[k].typeCheckOff) != clean[k].want) {
+        snprintf(msg, sizeof(msg), "clean URLs with '%s',%d,%d,%d,%d judged %s",
+                 clean[k].flag, clean[k].shortNames, clean[k].singleFile,
+                 clean[k].mailArchive, clean[k].typeCheckOff,
+                 clean[k].want ? "allowed, expected blocked" : "blocked, expected allowed");
+        *err = msg;
+        return 0;
+      }
+      nchecks++;
+    }
+  }
+  /* The type check list, from its row to the flag: swapping the two would pass everything else. */
+  {
+    static const struct { int row; const char *want; } rows[] = {
+      { TYPECHECK_NO, "-%N0" }, { TYPECHECK_DEFAULT, "" }, { TYPECHECK_UPDATES, "-%D0" },
+      { -1, "" }, { 3, "" }, { 0, NULL }
+    };
+
+    for(int k=0 ; rows[k].want != NULL ; k++) {
+      if (strcmp(typeCheckFlag(rows[k].row), rows[k].want) != 0) {
+        snprintf(msg, sizeof(msg), "type check row %d gave '%s', expected '%s'", rows[k].row,
+                 typeCheckFlag(rows[k].row), rows[k].want);
         *err = msg;
         return 0;
       }

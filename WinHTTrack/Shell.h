@@ -54,6 +54,7 @@ Please visit our Website: http://www.httrack.com
 #include "resource.h"       // main symbols
 #include "cpp_lang.h"
 #include "accept-rows.h"   /* the rows of the Accept headers box */
+#include "typecheck-rows.h"
 #include "relogin.h"
 // Ras
 #if USE_RAS
@@ -498,6 +499,19 @@ BOOL isHostAliasArgument(const CString &rule);
    enough for argv. A cap the engine refuses aborts the mirror. Exposed for --selftest. */
 BOOL isSingleFileMaxArgument(const CString &value);
 
+/* TRUE if VALUE may be handed to --warc-max-size: a positive byte count short enough for
+   argv. Zero, which means one file, sends nothing. Exposed for --selftest. */
+BOOL isWarcMaxSizeArgument(const CString &value);
+
+/* TRUE when the engine would refuse --clean-urls next to these settings, so the box is
+   greyed and the flag is held back. STRUCTUREFLAG is the -N fragment the engine gets,
+   MAILARCHIVE the mail archive box (-%M), TYPECHECKOFF the type check set to No. */
+BOOL isCleanUrlsBlocked(const CString &structureFlag, BOOL shortNames, BOOL singleFile,
+                        BOOL mailArchive, BOOL typeCheckOff);
+
+/* The engine flag for a TypeCheck row, or "" for the engine's default. */
+const char *typeCheckFlag(int typeCheck);
+
 /* The engine glues this value onto the short form of --max-retry-after ("-%J", 3 bytes)
    in one HTS_CDLMAXSIZE buffer and refuses rather than clipping. */
 #define HTS_MAXRETRYAFTER_MAXBYTES (HTS_CDLMAXSIZE - 3)
@@ -698,7 +712,8 @@ public:
     _RasString, accept_language, other_headers, default_referer,
     cookiesfile, pausefiles, maxretryafter, keepwww, keepslashes, keepqueryorder,
     stripquery, hostalias, sitemap, sitemapurl, singlefile, singlefilemax,
-    changes, warccdx, wacz, buildstring;
+    changes, warccdx, wacz, buildstring, warcmaxsize, cleanurls, keepext, manifest,
+    events, typecheck;
   /* The Accept headers box, one value per ACCEPT_ROWS row, empty where it is automatic. */
   CString accept[ACCEPT_ROW_COUNT];
   CString LINE_back;
@@ -712,6 +727,10 @@ extern CShellOptions* ShellOptions;
    A field left filled under a clear box must emit nothing, since a value option
    can enable its feature by itself. Shared with --selftest. */
 void addGatedOptions(CSimpleArray<CString> &args, const CShellOptions &opt);
+
+/* TRUE when the engine would refuse --clean-urls with STRUCTUREFLAG, SHORTNAMES and the
+   Log and Experts pages' settings as their members hold them. */
+BOOL WhttCleanUrlsBlocked(const CString &structureFlag, BOOL shortNames);
 
 /* IDC_build's user-defined row, past the fixed structures, and the whole row count. That
    order lives in the .rc's DLGINIT and the catalog's LISTDEF_3, so only --selftest can check it. */

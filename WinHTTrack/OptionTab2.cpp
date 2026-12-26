@@ -70,6 +70,8 @@ COptionTab2::COptionTab2() : CPropertyPage(COptionTab2::IDD)
 	m_hidepwd = FALSE;
 	m_hidequery = FALSE;
 	m_iso9660 = FALSE;
+	m_cleanurls = FALSE;
+	m_keepext = FALSE;
 	//}}AFX_DATA_INIT
   // only the modify-on-the-fly path ever writes it, and OnInitDialog reads it
   modify = 0;
@@ -93,6 +95,8 @@ void COptionTab2::DoDataExchange(CDataExchange* pDX)
 	DDX_Check(pDX, IDC_hidepwd, m_hidepwd);
 	DDX_Check(pDX, IDC_hidequery, m_hidequery);
 	DDX_Check(pDX, IDC_iso9660, m_iso9660);
+	DDX_Check(pDX, IDC_cleanurls, m_cleanurls);
+	DDX_Check(pDX, IDC_keepext, m_keepext);
 	//}}AFX_DATA_MAP
 }
 
@@ -105,6 +109,8 @@ BEGIN_MESSAGE_MAP(COptionTab2, CPropertyPage)
 	ON_WM_CTLCOLOR()
 	//}}AFX_MSG_MAP
   ON_NOTIFY_EX( TTN_NEEDTEXT, 0, OnToolTipNotify )
+  ON_BN_CLICKED(IDC_dos, OnNamingClicked)
+  ON_BN_CLICKED(IDC_iso9660, OnNamingClicked)
 END_MESSAGE_MAP()
 
 /////////////////////////////////////////////////////////////////////////////
@@ -115,6 +121,7 @@ void COptionTab2::Onbuildopt()
   if (Bopt.DoModal()==IDOK) {
     if (AfxMessageBox(LANG(LANG_DIAL6),MB_OKCANCEL+MB_ICONQUESTION)==IDOK) {
       m_ctl_build.SetCurSel(14);
+      UpdateCleanUrls();   // SetCurSel sends no CBN_SELCHANGE
       AfxMessageBox(LANG(LANG_DIAL7),MB_OK);
     }
   }
@@ -153,6 +160,8 @@ BOOL COptionTab2::OnInitDialog()
     GetDlgItem(IDC_external)->ModifyStyle(0,WS_DISABLED);
     GetDlgItem(IDC_hidepwd) ->ModifyStyle(0,WS_DISABLED);
     GetDlgItem(IDC_hidequery)->ModifyStyle(0,WS_DISABLED);
+    GetDlgItem(IDC_cleanurls)->ModifyStyle(0,WS_DISABLED);
+    GetDlgItem(IDC_keepext) ->ModifyStyle(0,WS_DISABLED);
   } else {
     GetDlgItem(IDC_build)   ->ModifyStyle(WS_DISABLED,0);
     GetDlgItem(IDC_buildopt)->ModifyStyle(WS_DISABLED,0);
@@ -163,7 +172,15 @@ BOOL COptionTab2::OnInitDialog()
     GetDlgItem(IDC_external)->ModifyStyle(WS_DISABLED,0);
     GetDlgItem(IDC_hidepwd) ->ModifyStyle(WS_DISABLED,0);
     GetDlgItem(IDC_hidequery)->ModifyStyle(WS_DISABLED,0);
+    GetDlgItem(IDC_cleanurls)->ModifyStyle(WS_DISABLED,0);
+    GetDlgItem(IDC_keepext) ->ModifyStyle(WS_DISABLED,0);
   }
+
+  // after the LANG_T(-1) block, which would overwrite them
+  SetDlgItemTextLang(this, IDC_cleanurls, LANG_CLEANURLS);
+  SetDlgItemTextLang(this, IDC_keepext, LANG_KEEPEXT);
+  SetDlgItemTextLang(this, IDC_STATIC_cleanurlsblocked, LANG_CLEANURLSBLOCKED);
+  UpdateCleanUrls();
 	
 	return TRUE;  // return TRUE unless you set the focus to a control
 	              // EXCEPTION: OCX Property Pages should return FALSE
@@ -217,6 +234,10 @@ const char* COptionTab2::GetTip(int ID)
     case IDC_nopurge: return LANG(LANG_I1a); break; // erase old files
     case IDC_hidepwd: return LANG(LANG_I30); break;
     case IDC_hidequery: return LANG_I30b; break;
+    case IDC_cleanurls:   // MFC still shows a tip over a disabled control
+      return (modify != 1 && !GetDlgItem(IDC_cleanurls)->IsWindowEnabled())
+        ? LANG(LANG_CLEANURLSBLOCKED) : LANG(LANG_CLEANURLSTIP); break;
+    case IDC_keepext: return LANG(LANG_KEEPEXTTIP); break;
   }
   return "";
 }
@@ -237,6 +258,35 @@ void COptionTab2::OnSelchangebuild()
     } else
       old=r;
   }
+  UpdateCleanUrls();
+}
+
+void COptionTab2::OnNamingClicked()
+{
+  UpdateCleanUrls();
+}
+
+// the Log and Experts pages may have changed while this one was hidden
+BOOL COptionTab2::OnSetActive()
+{
+  if (!CPropertyPage::OnSetActive())
+    return FALSE;
+  UpdateCleanUrls();
+  return TRUE;
+}
+
+// see OptionTab2.h
+void COptionTab2::UpdateCleanUrls()
+{
+  CString flag, format;
+  BOOL blocked;
+
+  if (modify == 1)   // a running mirror already disabled the whole page
+    return;
+  buildOptionsForStructure(m_ctl_build.GetCurSel(), Bopt.m_BuildString, flag, format);
+  blocked = WhttCleanUrlsBlocked(flag, IsDlgButtonChecked(IDC_dos) || IsDlgButtonChecked(IDC_iso9660));
+  GetDlgItem(IDC_cleanurls)->EnableWindow(!blocked);
+  GetDlgItem(IDC_STATIC_cleanurlsblocked)->ShowWindow(blocked ? SW_SHOW : SW_HIDE);
 }
 
 
