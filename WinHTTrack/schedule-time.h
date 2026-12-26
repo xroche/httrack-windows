@@ -34,9 +34,10 @@ Please visit our Website: http://www.httrack.com
 #ifndef WHTT_SCHEDULE_TIME_H
 #define WHTT_SCHEDULE_TIME_H
 
-/* Reads TEXT, one field of the start time, into *VALUE. An empty or blank field reads as
-   0. Returns false, leaving *VALUE alone, for anything but digits or for a value above
-   MAX. */
-bool scheduleField(const char *text, int max, int *value);
+/* Reads the start time's three fields into *HOUR, *MINUTE and *SECOND. An empty or blank
+   field reads as 0. Returns false, leaving all three alone, when a field holds anything
+   but digits or is out of range: the hour runs 0-23, the minute and second 0-59. */
+bool scheduleTime(const char *hh, const char *mm, const char *ss, int *hour, int *minute,
+                  int *second);
 
 #endif

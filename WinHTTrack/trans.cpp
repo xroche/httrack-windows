@@ -372,8 +372,7 @@ BOOL Ctrans::OnWizardFinish( )
     GetDlgItemText(IDC_hh, hh);
     GetDlgItemText(IDC_mm, mm);
     GetDlgItemText(IDC_ss, ss);
-    if (!hh.IsEmpty() && (!scheduleField(hh, 23, &x) || !scheduleField(mm, 59, &y)
-                          || !scheduleField(ss, 59, &z))) {
+    if (!hh.IsEmpty() && !scheduleTime(hh, mm, ss, &x, &y, &z)) {
       AfxMessageBox("The start time is not valid: the hour goes from 0 to 23, and the "
                     "minutes and seconds from 0 to 59.", MB_OK | MB_ICONWARNING);
       return 0;

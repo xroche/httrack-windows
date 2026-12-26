@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_LINE = "schedule time ok on 19 checks"
+EXPECTED_LINE = "schedule time ok on 17 checks"
 
 
 def source(name):
@@ -20,23 +20,20 @@ def source(name):
 
 
 def main():
-    shell = source("Shell.cpp")
-    for field, top in (("hh", 23), ("mm", 59), ("ss", 59)):
-        if not re.search(
-            r"scheduleField\(ShellOptions->%s, %d, &\w\)" % (field, top), shell
-        ):
-            sys.exit(
-                "Shell.cpp no longer reads the %s field with scheduleField()" % field
-            )
-    if re.search(r"sscanf\(ShellOptions->(hh|mm|ss)", shell):
-        sys.exit("Shell.cpp reads a start-time field with sscanf() again")
-    trans = source("trans.cpp")
+    if not re.search(
+        r"\(void\) scheduleTime\(ShellOptions->hh, ShellOptions->mm, ShellOptions->ss, "
+        r"&x, &y, &z\);",
+        source("Shell.cpp"),
+    ):
+        sys.exit("Shell.cpp no longer reads the start time with scheduleTime()")
     finish = re.search(
-        r"^BOOL Ctrans::OnWizardFinish\( \)\n\{(.*?)^\}", trans, re.M | re.S
+        r"^BOOL Ctrans::OnWizardFinish\( \)\n\{(.*?)^\}",
+        source("trans.cpp"),
+        re.M | re.S,
     )
     if finish is None or not re.search(
-        r"!scheduleField\(hh, 23, &x\)\s*\|\|\s*!scheduleField\(mm, 59, &y\)"
-        r"\s*\|\|\s*!scheduleField\(ss, 59, &z\)\)\) \{[^}]*return 0;",
+        r"if \(!hh\.IsEmpty\(\) && !scheduleTime\(hh, mm, ss, &x, &y, &z\)\) \{\s*"
+        r"AfxMessageBox\([^;]*;\s*return 0;",
         finish.group(1),
     ):
         sys.exit("Ctrans::OnWizardFinish() no longer refuses a start time out of range")

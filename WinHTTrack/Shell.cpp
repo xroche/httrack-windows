@@ -789,11 +789,9 @@ void compute_options() {
   ShellOptions->mm = dialog2->m_mm;
   ShellOptions->ss = dialog2->m_ss;
   if (ShellOptions->hh.GetLength()) {    // heure
-    /* A field the wizard refuses reads as 0 here, as an empty one does. */
+    /* Only the wizard sets these, and it refused a time this cannot read. */
     int x = 0, y = 0, z = 0;
-    (void) scheduleField(ShellOptions->hh, 23, &x);
-    (void) scheduleField(ShellOptions->mm, 59, &y);
-    (void) scheduleField(ShellOptions->ss, 59, &z);
+    (void) scheduleTime(ShellOptions->hh, ShellOptions->mm, ShellOptions->ss, &x, &y, &z);
     ShellOptions->hh.Format("%d",x);
     ShellOptions->mm.Format("%d",y);
     ShellOptions->ss.Format("%d",z);

@@ -37,23 +37,34 @@ static bool blank(char c) {
   return c == ' ' || c == '\t';
 }
 
-// see schedule-time.h
-bool scheduleField(const char *text, int max, int *value) {
+/* Reads TEXT into *VALUE, refusing anything but blanks and digits up to MAX >= 9. */
+static bool scheduleField(const char *text, int max, int *value) {
   int v = 0;
 
   while (blank(*text))
     text++;
   for(; *text >= '0' && *text <= '9' ; text++) {
-    const int digit = *text - '0';
-
-    if (digit > max || v > (max - digit) / 10)
+    if (v > (max - (*text - '0')) / 10)
       return false;
-    v = v * 10 + digit;
+    v = v * 10 + (*text - '0');
   }
   while (blank(*text))
     text++;
   if (*text != '\0')
     return false;
   *value = v;
+  return true;
+}
+
+// see schedule-time.h
+bool scheduleTime(const char *hh, const char *mm, const char *ss, int *hour, int *minute,
+                  int *second) {
+  int h, m, s;
+
+  if (!scheduleField(hh, 23, &h) || !scheduleField(mm, 59, &m) || !scheduleField(ss, 59, &s))
+    return false;
+  *hour = h;
+  *minute = m;
+  *second = s;
   return true;
 }
