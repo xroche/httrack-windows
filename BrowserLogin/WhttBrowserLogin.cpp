@@ -132,6 +132,16 @@ struct BlCookie {
   int64_t expires = -1;
 };
 
+/* Keeps an ended session's view open until its wipe completes: closing it drops the completion. */
+struct WipeView {
+  ComPtr<ICoreWebView2Controller> controller;
+  bool done = false;
+  ~WipeView() {
+    if (controller)
+      controller->Close();
+  }
+};
+
 struct Session {
   hts_browser_login_id id = 0;
   /* The request, copied. */
@@ -174,6 +184,7 @@ struct Session {
   ULONGLONG deadline = 0;
   bool openDelivered = false;
   uint64_t wipe = 0;        /* the lock Clear holds until its wipe starts */
+  std::weak_ptr<WipeView> wipeView; /* set while a wipe runs in this session's view */
   bool freshPending = false; /* FRESH: its own wipe has not completed yet */
   std::wstring heldNav;     /* Go pressed during a wipe of this profile */
   std::deque<std::function<void()> > hostCalls; /* callbacks waiting for the host loop */
@@ -216,6 +227,7 @@ struct TestConfig {
 static DWORD g_thread = 0;
 static HWND volatile g_hub = NULL;
 static bool g_workPosted = false;
+static std::vector<ComPtr<ICoreWebView2Controller> > g_wipedViews; /* closed by doWork */
 static int g_inCallback = 0;
 static int g_inTrace = 0;
 static int g_inApi = 0;
@@ -1313,7 +1325,13 @@ static void finishSession(const std::shared_ptr<Session> &s) {
   s->state = Session::Finishing;
   /* Close the controller before its host window, as Microsoft's sample does. */
   if (s->controller) {
-    s->controller->Close();
+    const std::shared_ptr<WipeView> view = s->wipeView.lock();
+
+    if (view && !view->done && g_hub != NULL && SUCCEEDED(s->controller->put_IsVisible(FALSE))
+        && SUCCEEDED(s->controller->put_ParentWindow(g_hub)))
+      view->controller = s->controller;
+    else
+      s->controller->Close();
     s->controller.Reset();
   }
   s->webview.Reset();
@@ -1362,6 +1380,12 @@ static void doWork(void) {
   /* A host that broke the rules and runs a modal loop in a callback waits for the timer. */
   if (g_inCallback > 0)
     return;
+
+  std::vector<ComPtr<ICoreWebView2Controller> > wiped;
+
+  wiped.swap(g_wipedViews);
+  for (size_t i = 0; i < wiped.size(); i++)
+    wiped[i]->Close();
 
   std::vector<hts_browser_login_id> ids;
 
@@ -1415,7 +1439,7 @@ static void checkDeadlines(void) {
     if (!s->hostCalls.empty() || (s->state == Session::Ending && s->ready))
       pending = true;
   }
-  if (pending)
+  if (pending || !g_wipedViews.empty())
     kick();
 }
 
@@ -1508,23 +1532,30 @@ static void pushInfo(const std::shared_ptr<Session> &s, const char *key,
   });
 }
 
-/* Wipes WEBVIEW's profile under the lock TOKEN holds on KEY, and releases it when done. */
-static bool startWipe(const std::string &key, uint64_t token, ICoreWebView2 *webview,
+/* Wipes S's profile under the lock TOKEN holds on KEY, and releases it when done. */
+static bool startWipe(const std::string &key, uint64_t token, const std::shared_ptr<Session> &s,
                       std::function<void(bool)> done) {
   ComPtr<ICoreWebView2_13> webview13;
   ComPtr<ICoreWebView2Profile> profile;
   ComPtr<ICoreWebView2Profile2> profile2;
 
-  if (webview == NULL || FAILED(webview->QueryInterface(IID_PPV_ARGS(&webview13)))
-      || FAILED(webview13->get_Profile(&profile)) || !profile || FAILED(profile.As(&profile2)))
+  if (!s->webview || FAILED(s->webview.As(&webview13)) || FAILED(webview13->get_Profile(&profile))
+      || !profile || FAILED(profile.As(&profile2)))
     return false;
 
+  const std::shared_ptr<WipeView> view = std::make_shared<WipeView>();
   /* The profile is kept until the wipe completes, even if its session ends first. */
   const HRESULT hr = profile2->ClearBrowsingDataAll(
     Callback<ICoreWebView2ClearBrowsingDataCompletedHandler>(
-      [key, token, done, profile2](HRESULT wiped) -> HRESULT {
+      [key, token, done, profile2, view](HRESULT wiped) -> HRESULT {
         const bool held = dropWipe(key, token);
 
+        view->done = true;
+        if (view->controller) {
+          g_wipedViews.push_back(view->controller);
+          view->controller.Reset();
+          kick();
+        }
         done(SUCCEEDED(wiped));
         if (held)
           wipeEnded(key);
@@ -1533,7 +1564,10 @@ static bool startWipe(const std::string &key, uint64_t token, ICoreWebView2 *web
       })
       .Get());
 
-  return SUCCEEDED(hr);
+  if (FAILED(hr))
+    return false;
+  s->wipeView = view;
+  return true;
 }
 
 /* Clear: on_clear with the cookies, then the whole profile wiped, then every open session
@@ -1585,7 +1619,7 @@ static void clearLogin(const std::shared_ptr<Session> &s) {
           }
           s = findSession(id);
           if (!s || !s->webview
-              || !startWipe(key, token, s->webview.Get(), [id, key](bool) {
+              || !startWipe(key, token, s, [id, key](bool) {
                    for (const auto &it : g_sessions) {
                      if (it.second->key == key && it.second->state == Session::Open
                          && it.second->webview && it.second->heldNav.empty())
@@ -2115,7 +2149,7 @@ static void startFreshWipe(hts_browser_login_id id) {
     g_wipeQueue[key].push_back([id]() { startFreshWipe(id); });
     return;
   }
-  if (!startWipe(key, token, s->webview.Get(), [id](bool wiped) {
+  if (!startWipe(key, token, s, [id](bool wiped) {
         const std::shared_ptr<Session> s = findSession(id);
 
         if (!s)
