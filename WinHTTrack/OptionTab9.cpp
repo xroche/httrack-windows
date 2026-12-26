@@ -275,11 +275,11 @@ const char* COptionTab9::GetTip(int ID)
     case IDC_singlefilemax: return LANG(LANG_SINGLEFILEMAXTIP); break;
     case IDC_changes: return LANG(LANG_CHANGESTIP); break;
     case IDC_logtype: return LANG(LANG_I1f); break;
-    case IDC_warcmaxsize: return LANG_WARCMAXSIZETIP;
-    case IDC_manifest:
-      // MFC still shows a tip over a disabled control
-      return GetDlgItem(IDC_manifest)->IsWindowEnabled() ? LANG_MANIFESTTIP : LANG_MANIFESTBLOCKED;
-    case IDC_events: return LANG_EVENTSTIP;
+    case IDC_warcmaxsize: return LANG(LANG_WARCMAXSIZETIP); break;
+    case IDC_manifest:   // MFC still shows a tip over a disabled control
+      return (modify != 1 && !GetDlgItem(IDC_manifest)->IsWindowEnabled())
+        ? LANG(LANG_MANIFESTBLOCKED) : LANG(LANG_MANIFESTTIP); break;
+    case IDC_events: return LANG(LANG_EVENTSTIP); break;
   }
   return "";
 }

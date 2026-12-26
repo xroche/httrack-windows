@@ -164,7 +164,7 @@ BOOL COptionTab3::OnInitDialog()
     SetCombo(this,IDC_travel3,LISTDEF_11);
   }
 
-  // in every language, because the .rc holds no entries for it; DDX selected an empty combo
+  // the .rc holds no entries, so fill the list in every language and reselect
   SetDlgItemTextLang(this, IDC_STATIC_typecheck, LANG_TYPECHECK);
   SetCombo(this, IDC_typecheck, LANG_TYPECHECKLIST);
   ((CComboBox *) GetDlgItem(IDC_typecheck))->SetCurSel(m_typecheck);
@@ -219,7 +219,7 @@ const char* COptionTab3::GetTip(int ID)
     case IDC_travel3:  return LANG(LANG_I11c); break;
     case IDC_windebug: return LANG_I1h; break;
     case IDC_stripquery: return LANG(LANG_STRIPQUERYTIP); break;
-    case IDC_typecheck: return LANG_TYPECHECKTIP;
+    case IDC_typecheck: return LANG(LANG_TYPECHECKTIP); break;
   }
   return "";
 }

@@ -121,6 +121,7 @@ void COptionTab2::Onbuildopt()
   if (Bopt.DoModal()==IDOK) {
     if (AfxMessageBox(LANG(LANG_DIAL6),MB_OKCANCEL+MB_ICONQUESTION)==IDOK) {
       m_ctl_build.SetCurSel(14);
+      UpdateCleanUrls();   // SetCurSel sends no CBN_SELCHANGE
       AfxMessageBox(LANG(LANG_DIAL7),MB_OK);
     }
   }
@@ -233,10 +234,10 @@ const char* COptionTab2::GetTip(int ID)
     case IDC_nopurge: return LANG(LANG_I1a); break; // erase old files
     case IDC_hidepwd: return LANG(LANG_I30); break;
     case IDC_hidequery: return LANG_I30b; break;
-    case IDC_cleanurls:
-      // MFC still shows a tip over a disabled control
-      return GetDlgItem(IDC_cleanurls)->IsWindowEnabled() ? LANG_CLEANURLSTIP : LANG_CLEANURLSBLOCKED;
-    case IDC_keepext: return LANG_KEEPEXTTIP;
+    case IDC_cleanurls:   // MFC still shows a tip over a disabled control
+      return (modify != 1 && !GetDlgItem(IDC_cleanurls)->IsWindowEnabled())
+        ? LANG(LANG_CLEANURLSBLOCKED) : LANG(LANG_CLEANURLSTIP); break;
+    case IDC_keepext: return LANG(LANG_KEEPEXTTIP); break;
   }
   return "";
 }
@@ -283,9 +284,7 @@ void COptionTab2::UpdateCleanUrls()
   if (modify == 1)   // a running mirror already disabled the whole page
     return;
   buildOptionsForStructure(m_ctl_build.GetCurSel(), Bopt.m_BuildString, flag, format);
-  blocked = isCleanUrlsBlocked(flag, IsDlgButtonChecked(IDC_dos) || IsDlgButtonChecked(IDC_iso9660),
-                               WhttSingleFileChosen(), WhttMimeArchiveChosen(),
-                               WhttTypeCheckChosen() == TYPECHECK_NO);
+  blocked = WhttCleanUrlsBlocked(flag, IsDlgButtonChecked(IDC_dos) || IsDlgButtonChecked(IDC_iso9660));
   GetDlgItem(IDC_cleanurls)->EnableWindow(!blocked);
   GetDlgItem(IDC_STATIC_cleanurlsblocked)->ShowWindow(blocked ? SW_SHOW : SW_HIDE);
 }

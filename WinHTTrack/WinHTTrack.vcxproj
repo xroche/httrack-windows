@@ -248,6 +248,7 @@
     <ClInclude Include="about.h" />
     <ClInclude Include="AcceptOptions.h" />
     <ClInclude Include="accept-rows.h" />
+    <ClInclude Include="typecheck-rows.h" />
     <ClInclude Include="AddFilter.h" />
     <ClInclude Include="BatchUpdate.h" />
     <ClInclude Include="BuildOptions.h" />

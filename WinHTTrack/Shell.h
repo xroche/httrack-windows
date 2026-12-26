@@ -54,6 +54,7 @@ Please visit our Website: http://www.httrack.com
 #include "resource.h"       // main symbols
 #include "cpp_lang.h"
 #include "accept-rows.h"   /* the rows of the Accept headers box */
+#include "typecheck-rows.h"
 #include "relogin.h"
 // Ras
 #if USE_RAS
@@ -503,10 +504,13 @@ BOOL isSingleFileMaxArgument(const CString &value);
 BOOL isWarcMaxSizeArgument(const CString &value);
 
 /* TRUE when the engine would refuse --clean-urls next to these settings, so the box is
-   greyed and the flag is held back. STRUCTUREFLAG is the -N fragment that
-   buildOptionsForStructure() makes, TYPEGUESSED the type check set to No. */
+   greyed and the flag is held back. STRUCTUREFLAG is the -N fragment the engine gets,
+   MAILARCHIVE the mail archive box (-%M), TYPECHECKOFF the type check set to No. */
 BOOL isCleanUrlsBlocked(const CString &structureFlag, BOOL shortNames, BOOL singleFile,
-                        BOOL mimeArchive, BOOL typeGuessed);
+                        BOOL mailArchive, BOOL typeCheckOff);
+
+/* The engine flag for a TypeCheck row, or "" for the engine's default. */
+const char *typeCheckFlag(int typeCheck);
 
 /* The engine glues this value onto the short form of --max-retry-after ("-%J", 3 bytes)
    in one HTS_CDLMAXSIZE buffer and refuses rather than clipping. */
@@ -724,13 +728,9 @@ extern CShellOptions* ShellOptions;
    can enable its feature by itself. Shared with --selftest. */
 void addGatedOptions(CSimpleArray<CString> &args, const CShellOptions &opt);
 
-/* The Experts page's type check list, whose index is the stored TypeCheck value. */
-enum { TYPECHECK_NO = 0, TYPECHECK_DEFAULT = 1, TYPECHECK_UPDATES = 2, TYPECHECK_COUNT = 3 };
-
-/* The settings off the Build page that block --clean-urls, as the option pages hold them. */
-BOOL WhttSingleFileChosen();
-BOOL WhttMimeArchiveChosen();
-int WhttTypeCheckChosen();
+/* TRUE when the engine would refuse --clean-urls with STRUCTUREFLAG, SHORTNAMES and the
+   Log and Experts pages' settings as their members hold them. */
+BOOL WhttCleanUrlsBlocked(const CString &structureFlag, BOOL shortNames);
 
 /* IDC_build's user-defined row, past the fixed structures, and the whole row count. That
    order lives in the .rc's DLGINIT and the catalog's LISTDEF_3, so only --selftest can check it. */

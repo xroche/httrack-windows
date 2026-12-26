@@ -95,7 +95,7 @@ protected:
 	afx_msg HBRUSH OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor);
 	//}}AFX_MSG
   afx_msg BOOL OnToolTipNotify( UINT id, NMHDR * pNMHDR, LRESULT * pResult );
-  /* Grey Clean URLs out while a setting the engine refuses it with is on, and say why. */
+  /* Grey out Clean URLs, and say why, while a conflicting setting is on. */
   void UpdateCleanUrls();
 	DECLARE_MESSAGE_MAP()
 

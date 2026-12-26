@@ -872,11 +872,7 @@ void compute_options() {
   ShellOptions->manifest = (maintab->m_option9.m_manifest && !maintab->m_option9.m_singlefile) ? "1" : "";
   ShellOptions->events = maintab->m_option9.m_events ? "1" : "";
   ShellOptions->keepext = maintab->m_option2.m_keepext ? "1" : "";
-  switch(maintab->m_option3.m_typecheck) {
-    case TYPECHECK_NO:      ShellOptions->typecheck = "-%N0"; break;
-    case TYPECHECK_UPDATES: ShellOptions->typecheck = "-%D0"; break;
-    default:                ShellOptions->typecheck = ""; break;   // the engine's default
-  }
+  ShellOptions->typecheck = typeCheckFlag(maintab->m_option3.m_typecheck);
   if(maintab->m_option2.m_hidepwd) ShellOptions->hidepwd = "%x"; else ShellOptions->hidepwd = "";
   if(maintab->m_option2.m_hidequery) ShellOptions->hidequery = "%q0"; else ShellOptions->hidequery = ""; 
   
@@ -938,13 +934,12 @@ void compute_options() {
                   "reads as a command-line option.\nThe mirror will use the default naming.",
                   MB_OK | MB_ICONWARNING);
   }
-  // a profile can hold a state the greyed box could not reach
+  // a profile can hold a state the greyed box could not reach; get-files mode is -N1003
   ShellOptions->cleanurls =
     (maintab->m_option2.m_cleanurls
-     && !isCleanUrlsBlocked(ShellOptions->build,
-                            maintab->m_option2.m_dos || maintab->m_option2.m_iso9660,
-                            maintab->m_option9.m_singlefile, maintab->m_option9.m_index_mail,
-                            maintab->m_option3.m_typecheck == TYPECHECK_NO)) ? "1" : "";
+     && !WhttCleanUrlsBlocked(strcmp(ShellOptions->choixdeb, "g") == 0 ? CString("N1003")
+                                                                         : ShellOptions->build,
+                              maintab->m_option2.m_dos || maintab->m_option2.m_iso9660)) ? "1" : "";
   
   ShellOptions->filtre = "";
   if      (maintab->m_option3.m_filter==0) ShellOptions->filtre = "p0";
@@ -2527,18 +2522,10 @@ BOOL SetDlgItemDefaultCue(CWnd *wnd, int nIDDlgItem, double value) {
 }
 
 // see Shell.h
-BOOL WhttSingleFileChosen() {
-  return maintab != NULL && maintab->m_option9.m_singlefile;
-}
-
-// see Shell.h
-BOOL WhttMimeArchiveChosen() {
-  return maintab != NULL && maintab->m_option9.m_index_mail;
-}
-
-// see Shell.h
-int WhttTypeCheckChosen() {
-  return maintab != NULL ? maintab->m_option3.m_typecheck : TYPECHECK_DEFAULT;
+BOOL WhttCleanUrlsBlocked(const CString &structureFlag, BOOL shortNames) {
+  return isCleanUrlsBlocked(structureFlag, shortNames, maintab->m_option9.m_singlefile,
+                            maintab->m_option9.m_index_mail,
+                            maintab->m_option3.m_typecheck == TYPECHECK_NO);
 }
 
 // see Shell.h

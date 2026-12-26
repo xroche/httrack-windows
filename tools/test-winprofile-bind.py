@@ -153,8 +153,8 @@ def main():
 
     # 6. Every catalog list has to be named here, or tools/catalog-lists-test.cpp never
     #    counts it. The count itself needs the engine's line reader, so it is checked there.
-    combos = re.findall(r'COMBO\("([A-Za-z0-9]+)",\s*(LISTDEF_\d+)\)', bind)
-    if len(combos) < 9:
+    combos = re.findall(r'COMBO\("([A-Za-z0-9]+)",\s*((?:LISTDEF|LANG)_\w+)\)', bind)
+    if len(combos) < 10:
         sys.exit("found %d catalog lists: the pattern no longer matches the list" % len(combos))
 
     print(
