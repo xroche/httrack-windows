@@ -37,8 +37,8 @@ def arm_problems(text):
     """Everything wrong with the auto-merge gate. Empty means sound."""
     bad = []
     doc = yaml.safe_load(text)
-    # GitHub refuses pull_request_target on a public repo, so the run never starts.
-    # YAML 1.1 reads the bare key "on" as true.
+    # GitHub refuses pull_request_target on public repos by default, so the run never starts.
+    # YAML 1.1 reads a bare "on" key as True.
     trigger = doc.get("on", doc.get(True))
     if trigger != "pull_request":
         bad.append(f"the trigger is {trigger!r}, expected 'pull_request'")

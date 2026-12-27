@@ -1,7 +1,7 @@
 # CI already validates every bump dependabot opens here, so auto-merge only saves the click.
 name: Dependabot auto-merge
 
-# A dependabot pull_request run gets the permissions below, and a fork's stays read-only.
+# A dependabot pull_request run gets the permissions below, and a fork PR's token stays read-only.
 # Nothing from the PR is checked out or run.
 on: pull_request
 
