@@ -21,7 +21,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_LINE = "browser login helpers ok on 100 checks"
+EXPECTED_LINE = "browser login helpers ok on 101 checks"
 
 
 def read(path):

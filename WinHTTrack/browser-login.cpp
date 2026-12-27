@@ -669,7 +669,7 @@ int browserLoginHostCheckCases(CString *err) {
       full.cookies.Add(big);
     }
     made = browserLoginMakeBundle(full, BrowserLoginCheckOnly, CString());
-    HOST_CHECK(!made.ok && !made.error.IsEmpty(),
+    HOST_CHECK(!made.ok && made.error.Find("jar") >= 0,
                "the engine took start-site cookies that overflow its jar");
     browserLoginCloseOpen();
     HOST_CHECK(fake.closes == 1, "close() called on a login that ended");

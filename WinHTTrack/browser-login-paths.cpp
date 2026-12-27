@@ -337,7 +337,6 @@ void browserLoginCookieView(const BrowserLoginCookie &c, hts_browser_login_cooki
   view->name = c.name;
   view->value = c.value;
   view->domain = c.domain;
-  /* Older engines drop a "" path but default a NULL one. */
   view->path = c.path.IsEmpty() ? NULL : (const char *) c.path;
   view->reserved = 0;
 }
@@ -854,7 +853,7 @@ int browserLoginCheckCases(CString *err) {
       return 0;
     }
     nchecks++;
-    /* With the second cookie below, every pair of flags differs once, so a swap shows. */
+    /* With the two cookies below, each flag has its own pattern, so a swap or a loss shows. */
     if (view.secure != 1 || view.http_only != 0 || view.host_only != 0
         || view.same_site != HTS_BL_SAMESITE_LAX) {
       *err = "a secure Lax cookie lost a flag on its way to the engine";
@@ -886,9 +885,19 @@ int browserLoginCheckCases(CString *err) {
       return 0;
     }
     nchecks++;
-    /* An older engine drops a "" path, and defaults only a NULL one to "/". */
+    /* The engine drops a "" path, and defaults only a NULL one to "/". */
     if (view.path != NULL) {
       *err = "an empty cookie path reached the engine as \"\" rather than NULL";
+      return 0;
+    }
+    nchecks++;
+    dll.http_only = 0;
+    dll.host_only = 1;
+    const BrowserLoginCookie third = browserLoginCookieCopy(&dll);
+
+    browserLoginCookieView(third, &view);
+    if (view.secure != 0 || view.http_only != 0 || view.host_only != 1) {
+      *err = "a host-only cookie lost its flag on its way to the engine";
       return 0;
     }
     nchecks++;

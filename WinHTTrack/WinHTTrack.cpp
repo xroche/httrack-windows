@@ -1287,8 +1287,8 @@ BOOL CWinHTTrackApp::InitInstance()
         fflush(stderr);
         ExitProcess(3);
       }
-      if (nchecks != 100) {
-        fprintf(stderr, "FATAL: browser login helpers ran %d checks, expected 100\n", nchecks);
+      if (nchecks != 101) {
+        fprintf(stderr, "FATAL: browser login helpers ran %d checks, expected 101\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }

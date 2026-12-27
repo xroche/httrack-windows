@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright (C) 2026 Xavier Roche and other contributors
 
-   Where the GUI's cookies.txt copy goes, tested off Windows. The GUI only builds under
+   Tests where the GUI puts its cookies.txt copy, off Windows. The GUI only builds under
    MSVC, so the --selftest run cannot be rerun by a reviewer and cannot be mutated in a
    pull request. This compiles WinHTTrack/cookie-file.cpp against a stub CString and calls
    the same cookieFileCheckCases() --selftest calls.
