@@ -2474,6 +2474,11 @@ WhttEndPanel WhttEndPanelFor(int result, hts_tristate completed) {
   return isMirrorCutShort(completed) ? WHTT_END_STOPPED : WHTT_END_FINISHED;
 }
 
+/* The GUI's fsize() reads a missing file as (size_t) -1, so test fexist() first. */
+BOOL WhttFileHasData(const char *path) {
+  return fexist(path) && fsize(path) > 0;
+}
+
 // see Shell.h
 void WhttEndTitleFor(WhttEndPanel panel, const char *body, char *dest, size_t size) {
   if (size == 0)
@@ -3055,7 +3060,7 @@ void lance(LONG gen) {
           if ((pathlog[strlen(pathlog)-1]!='/') && (pathlog[strlen(pathlog)-1]!='\\'))
             strcatbuff(pathlog,"/");
           // fichier log existe ou on est télécommandé par un !
-          if ( (fsize(fconcat(catbuff,sizeof(catbuff),pathlog,"hts-err.txt")))>0) {
+          if (WhttFileHasData(fconcat(catbuff,sizeof(catbuff),pathlog,"hts-err.txt"))) {
             strcatbuff(end_mirror_msg,LANG(LANG_F23 /*"\n\nTip: Click [View log file] to see warning or error messages","\n\nConseil: [Voir fichiers log] pour voir les erreurs et messages"*/));
           }
       }

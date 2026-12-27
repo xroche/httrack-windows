@@ -3078,6 +3078,24 @@ BOOL CWinHTTrackApp::InitInstance()
               && strcmp(t[3], "Stopped") == 0 && strcmp(t[4], "x") == 0,
               "a failed or stopped mirror was not titled by its own end message");
       }
+      {
+        char dir[MAX_PATH], file[MAX_PATH];
+        BOOL empty = FALSE, full = FALSE, missing = TRUE;
+
+        if (GetTempPathA(sizeof(dir), dir) != 0 && GetTempFileNameA(dir, "whe", 0, file) != 0) {
+          empty = WhttFileHasData(file);
+          FILE *fp = fopen(file, "ab");
+          if (fp != NULL) {
+            fputs("x", fp);
+            fclose(fp);
+          }
+          full = WhttFileHasData(file);
+          DeleteFileA(file);
+          missing = WhttFileHasData(file);
+        }
+        check(!empty && full && !missing,
+              "the end page offers the error log when it is missing or empty");
+      }
 
       for(int k = 0 ; k < n ; k++) {
         if (!r[k].ok) {
@@ -3093,8 +3111,8 @@ BOOL CWinHTTrackApp::InitInstance()
       WhttOptDestroy();
       termine = 0;
       HTTRACK_result = 0;
-      if (nchecks != 20) {
-        fprintf(stderr, "FATAL: stale mirror ran %d checks, expected 20\n", nchecks);
+      if (nchecks != 21) {
+        fprintf(stderr, "FATAL: stale mirror ran %d checks, expected 21\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }
