@@ -1171,6 +1171,12 @@ LRESULT Cinprogress::OnRelogin(WPARAM wParam,LPARAM lParam) {
       reloginLog(LOG_WARNING, "Login for %s not renewed: %s", p.bundle,
                  browserLoginRunWhy(result));
       WhttReloginGiveUp(p.bundle);
+      /* The program is closing, so open no further browser. */
+      if (result == HTS_BL_RESULT_DISCARDED) {
+        while (WhttReloginTake(&p))
+          WhttReloginGiveUp(p.bundle);
+        break;
+      }
       continue;
     }
     /* Written under the challenged bundle's own name and start address, because the
