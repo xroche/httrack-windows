@@ -1,12 +1,11 @@
 # CI already validates every bump dependabot opens here, so auto-merge only saves the click.
 name: Dependabot auto-merge
 
-# Runs on pull_request_target because a dependabot pull_request gets a read-only token.
+# A dependabot pull_request run gets the permissions below, and a fork's stays read-only.
 # Nothing from the PR is checked out or run.
-on: pull_request_target
+on: pull_request
 
-# Keyed on the PR, because github.ref is the base branch here and one group per
-# branch lets a second PR cancel the first's arming run.
+# Keyed on the PR, so a second PR cannot cancel the first's arming run.
 concurrency:
   group: dependabot-automerge-${{ github.event.pull_request.number }}
   cancel-in-progress: true

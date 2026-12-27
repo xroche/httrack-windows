@@ -36,7 +36,13 @@ CLAUSES = (REPO_CLAUSE, AUTHOR_CLAUSE, HEAD_REPO_CLAUSE, VCPKG_CLAUSE)
 def arm_problems(text):
     """Everything wrong with the auto-merge gate. Empty means sound."""
     bad = []
-    jobs = yaml.safe_load(text).get("jobs") or {}
+    doc = yaml.safe_load(text)
+    # GitHub refuses pull_request_target on a public repo, so the run never starts.
+    # YAML 1.1 reads the bare key "on" as true.
+    trigger = doc.get("on", doc.get(True))
+    if trigger != "pull_request":
+        bad.append(f"the trigger is {trigger!r}, expected 'pull_request'")
+    jobs = doc.get("jobs") or {}
     # A second job could arm without any of this.
     if list(jobs) != ["automerge"]:
         return [f"jobs are {list(jobs)}, expected exactly ['automerge']"]
@@ -131,6 +137,8 @@ CVE_LINE = "continue-on-error: ${{ github.event_name == 'pull_request' }}"
 CASES = [
     ("arm gate as committed", arm_problems, ARM_TEXT, None, False),
     ("CVE gate as committed", cve_problems, BUILD_TEXT, None, False),
+    ("trigger back to pull_request_target", arm_problems, ARM_TEXT,
+     ("on: pull_request\n", "on: pull_request_target\n"), True),
     ("&& flipped to ||", arm_problems, ARM_TEXT,
      ("&& " + VCPKG_CLAUSE, "|| " + VCPKG_CLAUSE), True),
     ("author clause dropped", arm_problems, ARM_TEXT,
@@ -196,8 +204,8 @@ for name, check, text, edit, must_catch in CASES:
         print(f"ok   {name}")
 
 # Pin the count, or deleting a row leaves this green.
-if len(CASES) != 21:
-    print(f"FAIL expected 21 cases, table has {len(CASES)}")
+if len(CASES) != 22:
+    print(f"FAIL expected 22 cases, table has {len(CASES)}")
     failed += 1
 
 print(f"{len(CASES)} cases, {failed} failed")
