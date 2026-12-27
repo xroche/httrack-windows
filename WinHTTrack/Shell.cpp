@@ -2636,7 +2636,7 @@ void addGatedOptions(CSimpleArray<CString> &args, const CShellOptions &opt) {
     }
   }
 
-  // the engine refuses the whole mirror on -%M with --single-file
+  // single-file wins, because the engine refuses the whole mirror given both
   if (opt.index_mail.GetLength() != 0 && opt.singlefile.GetLength() == 0) {
     args.Add("-%M");
   }

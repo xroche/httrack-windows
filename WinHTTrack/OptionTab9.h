@@ -88,7 +88,7 @@ protected:
   afx_msg void OnGateClicked();
   /* Grey the sub-options out under a clear parent box, which emits nothing for them,
      and the manifest and the mail archive under single-file, which the engine refuses
-     with either. */
+     with each. */
   void UpdateGatedControls();
   DECLARE_MESSAGE_MAP()
 

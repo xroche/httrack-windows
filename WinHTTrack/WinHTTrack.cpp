@@ -1872,10 +1872,10 @@ BOOL CWinHTTrackApp::InitInstance()
           joined += got[j];
         }
         if (joined != gated[k].want) {
-          fprintf(stderr, "FATAL: gated row %d [%s,%s,%s,%s,%s,%s,%s,%s] emitted '%s', expected '%s'\n",
+          fprintf(stderr, "FATAL: gated row %d [%s,%s,%s,%s,%s,%s,%s,%s,%s] emitted '%s', expected '%s'\n",
                   k, gated[k].warc, gated[k].warccdx, gated[k].wacz, gated[k].sitemap,
                   gated[k].sitemapurl, gated[k].singlefile, gated[k].singlefilemax, gated[k].warcmaxsize,
-                  (LPCSTR) joined, gated[k].want);
+                  (LPCSTR) opt.index_mail, (LPCSTR) joined, gated[k].want);
           fflush(stderr);
           ExitProcess(3);
         } else
