@@ -2474,12 +2474,12 @@ WhttEndPanel WhttEndPanelFor(int result, hts_tristate completed) {
   return isMirrorCutShort(completed) ? WHTT_END_STOPPED : WHTT_END_FINISHED;
 }
 
-// see Shell.h
 /* The GUI's fsize() reads a missing file as (size_t) -1, so test fexist() first. */
 BOOL WhttFileHasData(const char *path) {
   return fexist(path) && fsize(path) > 0;
 }
 
+// see Shell.h
 void WhttEndTitleFor(WhttEndPanel panel, const char *body, char *dest, size_t size) {
   if (size == 0)
     return;
