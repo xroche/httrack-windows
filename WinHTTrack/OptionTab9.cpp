@@ -145,6 +145,7 @@ void COptionTab9::UpdateGatedControls()
   GetDlgItem(IDC_warcmaxsize)->EnableWindow(warc);
   GetDlgItem(IDC_STATIC_warcmaxsize)->EnableWindow(warc);
   GetDlgItem(IDC_manifest)->EnableWindow(!singlefile);
+  GetDlgItem(IDC_index_mail)->EnableWindow(!singlefile);
   GetDlgItem(IDC_singlefilemax)->EnableWindow(singlefile);
   GetDlgItem(IDC_STATIC_singlefilemax)->EnableWindow(singlefile);
 }
@@ -265,7 +266,9 @@ const char* COptionTab9::GetTip(int ID)
     case IDC_norecatch: return LANG(LANG_I5b); break;
     case IDC_index:   return LANG(LANG_I6); break; // "Create a start page","Générer une page de départ"); break;
     case IDC_index2:   return LANG(LANG_I6b); break; // "Create a start page","Générer une page de départ"); break;
-    case IDC_index_mail:return LANG(LANG_I6c); break;
+    case IDC_index_mail:   // same reason as the manifest
+      return (modify != 1 && !GetDlgItem(IDC_index_mail)->IsWindowEnabled())
+        ? LANG(LANG_MANIFESTBLOCKED) : LANG(LANG_I6c); break;
     case IDC_logf:    return LANG(LANG_I7); break; // "Create log files for error and info report","Générer des fichiers d'audit pour les erreurs et les messages"); break;
     case IDC_Cache2:  return LANG(LANG_I1e); break;
     case IDC_warc:    return LANG(LANG_WARCTIP); break;

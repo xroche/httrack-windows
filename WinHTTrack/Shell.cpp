@@ -2635,6 +2635,11 @@ void addGatedOptions(CSimpleArray<CString> &args, const CShellOptions &opt) {
       args.Add(singlefilemax);
     }
   }
+
+  // single-file wins, because the engine refuses the whole mirror given both
+  if (opt.index_mail.GetLength() != 0 && opt.singlefile.GetLength() == 0) {
+    args.Add("-%M");
+  }
 }
 
 // Lancement
@@ -2702,7 +2707,6 @@ void lance(LONG gen) {
   single += ShellOptions->dos;
   single += ShellOptions->index;
   single += ShellOptions->index2;
-  single += ShellOptions->index_mail;
   single += ShellOptions->htmlfirst;
   single += ShellOptions->filtre;
   single += ShellOptions->max;

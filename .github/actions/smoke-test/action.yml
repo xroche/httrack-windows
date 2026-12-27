@@ -387,7 +387,7 @@ runs:
           throw "selftest did not check the winprofile.ini escaping"
         }
         # Pins the checkbox-gating contract (see WinHTTrack/Shell.h).
-        if ("$so" -notmatch 'option gating ok on 20 checks') {
+        if ("$so" -notmatch 'option gating ok on 22 checks') {
           throw "selftest did not check the checkbox gating"
         }
         # The entry count is the .rc's and the catalog's, so it is pinned alongside the rows.
