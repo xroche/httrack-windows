@@ -1,5 +1,3 @@
-; The export set WinHTTrack.exe resolves by name. WhttBrowserLogin.h holds the contract.
+; The one export of a loadable backend, as htsbrowserlogin.h in the engine tree names it.
 EXPORTS
-    WhttBrowserLoginAbi
-    WhttBrowserLoginAvailable
-    WhttBrowserLoginRun
+    hts_browser_login_get

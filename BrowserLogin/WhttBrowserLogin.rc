@@ -21,7 +21,7 @@ BEGIN
         BEGIN
             VALUE "Comments", "Website Copier [Offline Browser]"
             VALUE "CompanyName", "HTTrack"
-            VALUE "FileDescription", "WinHTTrack browser login helper"
+            VALUE "FileDescription", "HTTrack browser login helper (WebView2)"
             VALUE "FileVersion", WINHTTRACK_VERSIONID
             VALUE "InternalName", "WhttBrowserLogin"
             VALUE "LegalCopyright", "Copyright (C) 1998-2026 Xavier Roche and other contributors"
