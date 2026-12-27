@@ -732,7 +732,8 @@ public:
 /* Class options */
 extern CShellOptions* ShellOptions;
 
-/* Append the checkbox-gated options (the WARC group, sitemap, single-file) to args.
+/* Append the checkbox-gated options (the WARC group, sitemap, single-file, the mail
+   archive) to args.
    A field left filled under a clear box must emit nothing, since a value option
    can enable its feature by itself. Shared with --selftest. */
 void addGatedOptions(CSimpleArray<CString> &args, const CShellOptions &opt);

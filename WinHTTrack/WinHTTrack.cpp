@@ -1812,6 +1812,7 @@ BOOL CWinHTTrackApp::InitInstance()
         const char *warc, *warccdx, *wacz, *sitemap, *sitemapurl,
                    *singlefile, *singlefilemax, *warcmaxsize;
         const char *want;
+        const char *mail;   /* last, so a row that leaves it out sends no -%M */
       } gated[] = {
         /* every box clear with its field filled: the state the front ends read apart */
         { "", "1", "1", "", "http://e/sitemap.xml", "", "1000", "", "" },
@@ -1844,7 +1845,10 @@ BOOL CWinHTTrackApp::InitInstance()
         { "1", "", "", "", "", "", "", "1000000", "--warc|--warc-max-size|1000000" },
         { "1", "", "", "", "", "", "", "0", "--warc" },
         { "1", "1", "1", "", "", "", "", " 5000 ", "--warc|--warc-cdx|--wacz|--warc-max-size|5000" },
-        { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
+        /* the engine refuses -%M with --single-file, so single-file wins */
+        { "", "", "", "", "", "", "", "", "-%M", "%M" },
+        { "", "", "", "", "", "1", "", "", "--single-file", "%M" },
+        { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
       };
       int nchecks = 0;
       for(int k=0 ; gated[k].want != NULL ; k++) {
@@ -1860,6 +1864,7 @@ BOOL CWinHTTrackApp::InitInstance()
         opt.singlefile = gated[k].singlefile;
         opt.singlefilemax = gated[k].singlefilemax;
         opt.warcmaxsize = gated[k].warcmaxsize;
+        opt.index_mail = gated[k].mail;
         addGatedOptions(got, opt);
         for(int j=0 ; j<got.GetSize() ; j++) {
           if (j != 0)
