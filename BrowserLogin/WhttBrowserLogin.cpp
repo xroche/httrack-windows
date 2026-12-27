@@ -1328,9 +1328,14 @@ static void finishSession(const std::shared_ptr<Session> &s) {
     const std::shared_ptr<WipeView> view = s->wipeView.lock();
 
     if (view && !view->done && g_hub != NULL && SUCCEEDED(s->controller->put_IsVisible(FALSE))
-        && SUCCEEDED(s->controller->put_ParentWindow(g_hub)))
+        && SUCCEEDED(s->controller->put_ParentWindow(g_hub))) {
+      /* A live page could set a cookie again after the wipe. */
+      if (s->webview) {
+        s->webview->Stop();
+        s->webview->Navigate(L"about:blank");
+      }
       view->controller = s->controller;
-    else
+    } else
       s->controller->Close();
     s->controller.Reset();
   }
