@@ -38,8 +38,7 @@ Please visit our Website: http://www.httrack.com
 /* The engine's browser login API, which WhttBrowserLogin.dll implements on WebView2. */
 #include "htsbrowserlogin.h"
 
-/* CookieRecord, which is what a harvested cookie becomes on this side. */
-#include "cookie-file.h"
+#include "browser-login-cookie.h"
 
 /* Windows 7 stops at BrowserLoginNotLoadable, which is the designed answer there. */
 enum BrowserLoginState {
@@ -65,7 +64,7 @@ BOOL browserLoginRuntime(char *version, size_t version_size);
    site's, because a login that crosses two hosts leaves the cookie that matters on the
    host nobody asked about. */
 struct BrowserLoginHarvest {
-  CSimpleArray<CookieRecord> cookies;
+  CSimpleArray<BrowserLoginCookie> cookies;
   CString userAgent;
   /* Where the user ended up. This is the address to crawl, because navigating to it by
      hand is what the browser was opened for. */
@@ -174,10 +173,6 @@ BOOL browserLoginWriteHeld(const CSimpleArray<CString> &names, const CString &bo
    comma-separated, as the engine takes them. PAGES and the result are UTF-8. */
 CString browserLoginHostList(const CSimpleArray<CString> &pages);
 
-/* Returns COOKIES as the cookies.txt the engine reads, in order, keeping under the
-   engine's paste cap. DROPPED gets the number left out. */
-CString browserLoginPasteText(const CSimpleArray<CookieRecord> &cookies, int *dropped);
-
 /* Returns the engine's paste flags for a login. DRYRUN writes nothing, and MERGE updates
    the old bundle in place. */
 unsigned int browserLoginPasteFlags(BOOL dryRun, BOOL merge);
@@ -194,7 +189,7 @@ struct BrowserLoginBundleInfo {
   CString error;
   CString note;    /* why the engine replaced the old bundle instead of merging it */
   int cookies;     /* the number the engine kept */
-  int dropped;     /* the number left out, by us or by the engine */
+  int dropped;     /* the number the engine left out */
   int lost;        /* the old scope domains a merge had no room for */
 };
 

@@ -28,60 +28,12 @@ Please visit our Website: http://www.httrack.com
 
 /* ------------------------------------------------------------ */
 /* File: WinHTTrack subroutines:                                */
-/*       the Netscape cookies.txt the engine preloads           */
+/*       where the cookies.txt the engine preloads goes         */
 /* Author: Xavier Roche                                         */
 /* ------------------------------------------------------------ */
 
 #ifndef WHTT_COOKIE_FILE_H
 #define WHTT_COOKIE_FILE_H
-
-/* These caps are the engine's. Each is the smallest of the gates in src/htsbauth.c: the
-   buffer cookie_load() reads the field into, cookie_host()'s buffer for the domain, and
-   cookie_set()'s refusals. The engine drops a longer record with nothing but a log line,
-   so the writer refuses it first and the caller can say so.
-   tools/test-cookie-file.py recomputes every one of them from the engine's source. It
-   proves these gates, not that the engine has grown no others. */
-#define COOKIE_DOMAIN_MAXLEN 255
-#define COOKIE_NAME_MAXLEN   4096
-#define COOKIE_PATH_MAXLEN   255
-
-/* cookie_set() charges the name and the value against one budget, so the value has no cap
-   of its own. The buffer cookie_load() reads a value into is looser than this, which is
-   why it never binds first. */
-#define COOKIE_PAIR_MAXLEN   4096
-
-/* cookie_load() skips a whole line this long or longer. The caps above keep the longest
-   record well under it, and cookieFileCheckCases() is what keeps it that way. */
-#define COOKIE_LINE_MAXLEN   8000
-
-/* The jar the engine loads into. A login's paste is not held to it, because the engine
-   scopes the paste and caps its own jar. */
-#define COOKIE_JAR_MAXLEN    30000
-
-/* CookieRecord holds one browser cookie, every string in the engine's UTF-8. */
-struct CookieRecord {
-  CString name, value, domain, path;
-  /* Both default to the safe answer, so a caller that fills in only the strings gets a
-     plain session cookie rather than whatever the stack held. */
-  BOOL secure = FALSE;
-  /* Seconds since the epoch. Zero or less means the cookie goes when the browser session
-     does, which is how this format spells it and how a browser reports it. */
-  double expires = 0.0;
-};
-
-/* The caller counts these, because the cookie it drops may be the one carrying the
-   login. */
-enum CookieReject {
-  CookieWritable,
-  CookieEmptyField,      /* no name, or no domain to scope it to */
-  CookieUnwritableByte,  /* a byte that would forge a field or a record */
-  CookieUntrustedDomain, /* see plainHostName() in cookie-file.cpp */
-  CookieFieldTooLong
-};
-
-/* Renders C as one Netscape cookies.txt record, its closing LF included. Returns
-   CookieWritable, or says why it refused and empties LINE. */
-CookieReject cookieFileLine(const CookieRecord &c, CString &line);
 
 /* Returns TAIL under BASE, with the one separator BASE may already end in. Empty when
    BASE is, because a relative path would land wherever the program happens to sit. */

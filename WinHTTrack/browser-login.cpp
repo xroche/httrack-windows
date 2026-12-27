@@ -39,6 +39,7 @@ extern "C" {
 };
 
 #include "browser-login.h"
+#include "cookie-file.h"
 
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -144,15 +145,7 @@ struct RunState {
 
 /* Takes one cookie out of the DLL. */
 static int32_t HTS_BL_CALL takeCookie(void *ctx, const hts_browser_login_cookie *cookie) {
-  CookieRecord record;
-
-  record.name = cookie->name;
-  record.value = cookie->value;
-  record.domain = cookie->domain;
-  record.path = cookie->path;
-  record.secure = cookie->secure ? TRUE : FALSE;
-  record.expires = (double) cookie->expires;
-  ((RunState *) ctx)->got.cookies.Add(record);
+  ((RunState *) ctx)->got.cookies.Add(browserLoginCookieCopy(cookie));
   return 1;
 }
 
@@ -419,8 +412,9 @@ BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest
                                               const char *login, const char *name) {
   const BOOL dryRun = mode == BrowserLoginCheckOnly;
   BrowserLoginBundleInfo info;
+  CSimpleArray<hts_browser_login_cookie> views;
+  CSimpleArray<const hts_browser_login_cookie *> pointers;
   /* The cookies are UTF-8 as the DLL gave them, and the rest is in the ANSI codepage. */
-  const CString paste = browserLoginPasteText(harvest.cookies, &info.dropped);
   const CString agent = browserLoginUtf8(harvest.userAgent);
   const CString landed = browserLoginUtf8(browserLoginSafeUrl(harvest.finalUrl));
   const CString dir = dryRun ? CString() : browserLoginUtf8(folder);
@@ -428,9 +422,19 @@ BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest
   hts_bundle_args args;
   hts_paste_result result;
 
+  for(int i = 0 ; i < harvest.cookies.GetSize() ; i++) {
+    hts_browser_login_cookie view;
+
+    browserLoginCookieView(harvest.cookies[i], &view);
+    views.Add(view);
+  }
+  /* Take the pointers after VIEWS stops growing, because growth moves its items. */
+  for(int i = 0 ; i < views.GetSize() ; i++)
+    pointers.Add(&views[i]);
   memset(&args, 0, sizeof(args));
   args.size = sizeof(args);
-  args.paste = paste;
+  args.cookies = pointers.GetData();
+  args.ncookies = (size_t) pointers.GetSize();
   args.folder = dir;
   args.agent = agent;
   args.url = url != NULL ? url : (LPCSTR) landed;
@@ -450,7 +454,7 @@ BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest
   info.note = ansiOf(result.note);
   info.lost = result.lost;
   info.cookies = result.cookies;
-  info.dropped += result.dropped;
+  info.dropped = result.dropped;
   return info;
 }
 
@@ -629,11 +633,44 @@ int browserLoginHostCheckCases(CString *err) {
     const int32_t result = fakeLogin(FakeHarvests, got);
     HOST_CHECK(browserLoginHarvested(result), "the close button lost the login");
     HOST_CHECK(got.cookies.GetSize() == 1 && got.cookies[0].name == "sid"
-               && got.cookies[0].expires <= 0,
+               && got.cookies[0].raw.expires == -1,
                "the harvested cookie did not arrive whole");
     HOST_CHECK(got.pages.GetSize() == 1 && got.userAgent == "UA/1"
                && got.finalUrl == "https://b.example/home",
                "the harvest lost its sites, agent or address");
+    /* Runs the real engine, which counts a session cookie sent as 0 as expired. */
+    const BrowserLoginCookie session = got.cookies[0];
+    BrowserLoginBundleInfo made = browserLoginMakeBundle(got, BrowserLoginCheckOnly, CString());
+    HOST_CHECK(made.ok && made.cookies == 1 && made.dropped == 0,
+               "the engine did not keep the harvested session cookie");
+    BrowserLoginHarvest pathless = got;
+    pathless.cookies.RemoveAll();
+    BrowserLoginCookie bare = session;
+    bare.path = "";
+    pathless.cookies.Add(bare);
+    made = browserLoginMakeBundle(pathless, BrowserLoginCheckOnly, CString());
+    HOST_CHECK(made.ok && made.cookies == 1 && made.dropped == 0,
+               "the engine dropped a cookie the browser gave no path");
+    BrowserLoginCookie expired = session;
+    expired.name = "old";
+    expired.raw.expires = 1;
+    got.cookies.Add(expired);
+    made = browserLoginMakeBundle(got, BrowserLoginCheckOnly, CString());
+    HOST_CHECK(made.ok && made.cookies == 1 && made.dropped == 1,
+               "the engine's count of left-out cookies did not reach the GUI");
+    /* Cookies of the start site that overflow the jar refuse the whole bundle. */
+    BrowserLoginHarvest full = got;
+    full.cookies.RemoveAll();
+    for(int i = 0 ; i < 12 ; i++) {
+      BrowserLoginCookie big = session;
+
+      big.name.Format("big%d", i);
+      big.value = CString('v', 3000);
+      full.cookies.Add(big);
+    }
+    made = browserLoginMakeBundle(full, BrowserLoginCheckOnly, CString());
+    HOST_CHECK(!made.ok && made.error.Find("jar") >= 0,
+               "the engine took start-site cookies that overflow its jar");
     browserLoginCloseOpen();
     HOST_CHECK(fake.closes == 1, "close() called on a login that ended");
   }

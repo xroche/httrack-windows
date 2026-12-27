@@ -1183,8 +1183,8 @@ BOOL CWinHTTrackApp::InitInstance()
         fflush(stderr);
         ExitProcess(3);
       }
-      if (nchecks != 107) {
-        fprintf(stderr, "FATAL: cookie file ran %d checks, expected 107\n", nchecks);
+      if (nchecks != 5) {
+        fprintf(stderr, "FATAL: cookie file ran %d checks, expected 5\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }
@@ -1287,8 +1287,8 @@ BOOL CWinHTTrackApp::InitInstance()
         fflush(stderr);
         ExitProcess(3);
       }
-      if (nchecks != 100) {
-        fprintf(stderr, "FATAL: browser login helpers ran %d checks, expected 100\n", nchecks);
+      if (nchecks != 101) {
+        fprintf(stderr, "FATAL: browser login helpers ran %d checks, expected 101\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }
@@ -1304,8 +1304,8 @@ BOOL CWinHTTrackApp::InitInstance()
         fflush(stderr);
         ExitProcess(3);
       }
-      if (nchecks != 28) {
-        fprintf(stderr, "FATAL: browser login host ran %d checks, expected 28\n", nchecks);
+      if (nchecks != 32) {
+        fprintf(stderr, "FATAL: browser login host ran %d checks, expected 32\n", nchecks);
         fflush(stderr);
         ExitProcess(3);
       }

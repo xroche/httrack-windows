@@ -37,6 +37,7 @@ Please visit our Website: http://www.httrack.com
 #ifdef BROWSER_LOGIN_PATHS_TEST
 #include "mfc-test-stubs.h"       /* CString and CSimpleArray, as the harness sees them */
 #include "cookie-file.h"
+#include "browser-login-cookie.h"
 /* What the harness cannot take from browser-login.h, which names the helper DLL's own
    header and every Windows type that comes with it. */
 void splitTokensInArray(CSimpleArray<CString> &args, const CString &str);
@@ -56,7 +57,6 @@ BOOL browserLoginWriteHeld(const CSimpleArray<CString> &names, const CString &bo
                            const CString &listFile, BrowserLoginNamesLister list,
                            BrowserLoginNamesFree release, BrowserLoginWriter write,
                            void *ctx, CString *refused);
-CString browserLoginPasteText(const CSimpleArray<CookieRecord> &cookies, int *dropped);
 unsigned int browserLoginPasteFlags(BOOL dryRun, BOOL merge);
 CString browserLoginProfileDir(const CString &localAppData, unsigned long run);
 CString browserLoginProfileRoot(const CString &localAppData);
@@ -68,6 +68,7 @@ char *strdupt_utf8(const char *s);
 #include "stdafx.h"
 #include "Shell.h"
 #include "browser-login.h"
+#include "cookie-file.h"
 extern "C" {
   #include "HTTrackInterface.h"
 };
@@ -307,12 +308,6 @@ BOOL browserLoginWriteHeld(const CSimpleArray<CString> &names, const CString &bo
   return ok;
 }
 
-/* From the engine's htsbundle.c, which refuses a paste of this many bytes or more. */
-#define BROWSER_PASTE_MAX (256 * 1024)
-
-/* A comment first, because a paste starting with "curl" reads as a cURL command. */
-#define BROWSER_PASTE_HEAD "# Netscape HTTP Cookie File\n"
-
 // see browser-login.h
 unsigned int browserLoginPasteFlags(BOOL dryRun, BOOL merge) {
   /* A login with no cookie still carries the address and the identity. */
@@ -320,22 +315,30 @@ unsigned int browserLoginPasteFlags(BOOL dryRun, BOOL merge) {
          (merge ? HTS_PASTE_MERGE : 0u);
 }
 
-// see browser-login.h
-CString browserLoginPasteText(const CSimpleArray<CookieRecord> &cookies, int *dropped) {
-  CString text = BROWSER_PASTE_HEAD;
+// see browser-login-cookie.h
+BrowserLoginCookie browserLoginCookieCopy(const hts_browser_login_cookie *cookie) {
+  BrowserLoginCookie c;
+  const size_t size = cookie->size < sizeof(c.raw) ? cookie->size : sizeof(c.raw);
 
-  *dropped = 0;
-  for(int i = 0 ; i < cookies.GetSize() ; i++) {
-    CString line;
+  memset(&c.raw, 0, sizeof(c.raw));
+  memcpy(&c.raw, cookie, size);
+  c.raw.size = (uint32_t) sizeof(c.raw);
+  c.name = c.raw.name;
+  c.value = c.raw.value;
+  c.domain = c.raw.domain;
+  c.path = c.raw.path;
+  c.raw.name = c.raw.value = c.raw.domain = c.raw.path = NULL;
+  return c;
+}
 
-    /* The text stays under the cap, so the subtraction cannot go negative. */
-    if (cookieFileLine(cookies[i], line) != CookieWritable
-        || line.GetLength() >= BROWSER_PASTE_MAX - text.GetLength())
-      (*dropped)++;
-    else
-      text += line;
-  }
-  return text;
+// see browser-login-cookie.h
+void browserLoginCookieView(const BrowserLoginCookie &c, hts_browser_login_cookie *view) {
+  *view = c.raw;
+  view->name = c.name;
+  view->value = c.value;
+  view->domain = c.domain;
+  view->path = c.path.IsEmpty() ? NULL : (const char *) c.path;
+  view->reserved = 0;
 }
 
 /* What a profile folder is called. The sweep reads the run back out of it. */
@@ -822,132 +825,79 @@ int browserLoginCheckCases(CString *err) {
     }
   }
   {
-    /* The engine scopes the paste to the site and caps its own jar, so the paste carries
-       every cookie it can, past the jar's 30000 bytes, and stops only at the paste cap. */
-    CSimpleArray<CookieRecord> few, many;
-    CookieRecord c;
-    int dropped = -1;
+    hts_browser_login_cookie dll, view;
 
-    c.domain = ".example.com";
-    c.value = CString('v', 3000);
-    for(int i = 0 ; i < 20 ; i++) {
-      char name[16];
+    memset(&dll, 0, sizeof(dll));
+    dll.size = (uint32_t) sizeof(dll);
+    dll.expires = -1;
+    dll.name = "sid";
+    dll.value = "v";
+    dll.domain = ".example.com";
+    dll.path = "/a";
+    dll.secure = 1;
+    dll.same_site = HTS_BL_SAMESITE_LAX;
+    dll.reserved = 7;
+    const BrowserLoginCookie first = browserLoginCookieCopy(&dll);
 
-      snprintf(name, sizeof(name), "c%d", i);
-      c.name = name;
-      few.Add(c);
-    }
-    c.name = "bad\tname";
-    few.Add(c);
-    if (browserLoginPasteText(few, &dropped).GetLength() <= COOKIE_JAR_MAXLEN
-        || dropped != 1) {
-      snprintf(msg, sizeof(msg), "a 60 KB harvest with one unwritable cookie dropped %d",
-               dropped);
+    browserLoginCookieView(first, &view);
+    /* The engine reads 0 as expired. */
+    if (view.expires != -1) {
+      snprintf(msg, sizeof(msg), "a session cookie reached the engine expiring at %lld",
+               (long long) view.expires);
       *err = msg;
       return 0;
     }
     nchecks++;
-    for(int i = 0 ; i < 100 ; i++) {
-      char name[16];
-
-      snprintf(name, sizeof(name), "c%d", i);
-      c.name = name;
-      many.Add(c);
-    }
-    const CString text = browserLoginPasteText(many, &dropped);
-
-    if (text.GetLength() >= BROWSER_PASTE_MAX || dropped == 0
-        || text.GetLength() < BROWSER_PASTE_MAX - 3100) {
-      snprintf(msg, sizeof(msg), "a 300 KB harvest gave a %d-byte paste, dropping %d",
-               text.GetLength(), dropped);
-      *err = msg;
+    if (view.size != sizeof(view) || view.reserved != 0) {
+      *err = "a harvested cookie reached the engine with the wrong size or reserved field";
       return 0;
     }
     nchecks++;
-  }
-  {
-    /* A paste one byte under the cap fits, one at the cap drops the cookie that overflows,
-       and a later cookie that still fits is kept. */
-    CookieRecord fill, mid, tiny;
-    CString line;
-
-    fill.domain = mid.domain = tiny.domain = ".example.com";
-    fill.value = CString('f', 2000);
-    mid.name = "mid";
-    mid.value = CString('m', 50);
-    tiny.name = "t";
-    if (cookieFileLine(mid, line) != CookieWritable) {
-      *err = "the paste cap cases cannot write their own cookie";
+    /* With the two cookies below, each flag has its own pattern, so a swap or a loss shows. */
+    if (view.secure != 1 || view.http_only != 0 || view.host_only != 0
+        || view.same_site != HTS_BL_SAMESITE_LAX) {
+      *err = "a secure Lax cookie lost a flag on its way to the engine";
       return 0;
     }
-    const int midLen = line.GetLength();
-
-    cookieFileLine(tiny, line);
-    const int tinyLen = line.GetLength();
-    CSimpleArray<CookieRecord> head;
-    int used = (int) strlen(BROWSER_PASTE_HEAD);
-
-    for(int i = 0 ; ; i++) {
-      char name[16];
-
-      snprintf(name, sizeof(name), "f%d", i);
-      fill.name = name;
-      cookieFileLine(fill, line);
-      if (used + line.GetLength() > BROWSER_PASTE_MAX - 1 - midLen - 200)
-        break;
-      head.Add(fill);
-      used += line.GetLength();
+    nchecks++;
+    /* The DLL's strings die with its callback, so the view must point at our copy. */
+    if (strcmp(view.name, "sid") != 0 || strcmp(view.value, "v") != 0
+        || strcmp(view.domain, ".example.com") != 0 || strcmp(view.path, "/a") != 0
+        || view.name == dll.name || view.name != (const char *) first.name
+        || first.raw.name != NULL) {
+      *err = "a harvested cookie's strings are not the copy the engine is handed";
+      return 0;
     }
-    /* PAD tops HEAD up so the cookies through MID sum to one byte under the cap. */
-    CookieRecord pad;
+    nchecks++;
+    dll.size = (uint32_t) sizeof(dll) + 16;
+    dll.expires = 4102444800LL;
+    dll.path = "";
+    dll.secure = 0;
+    dll.http_only = 1;
+    dll.same_site = HTS_BL_SAMESITE_STRICT;
+    const BrowserLoginCookie second = browserLoginCookieCopy(&dll);
 
-    pad.domain = ".example.com";
-    pad.name = "pad";
-    cookieFileLine(pad, line);
-    const int padValue = BROWSER_PASTE_MAX - 1 - used - midLen - line.GetLength();
-    const struct { int extra, after, want, dropped; } edges[] = {
-      /* EXTRA bytes on PAD, then AFTER: 1 is MID, 2 is MID MID TINY */
-      { 0, 1, BROWSER_PASTE_MAX - 1, 0 },
-      { 1, 1, BROWSER_PASTE_MAX - midLen, 1 },
-      { 1, 2, BROWSER_PASTE_MAX - midLen + tinyLen, 2 },
-      { 0, 0, 0, 0 }
-    };
-
-    for(int k = 0 ; edges[k].after != 0 ; k++) {
-      CSimpleArray<CookieRecord> all = head;
-      int dropped = -1;
-
-      pad.value = CString('p', padValue + edges[k].extra);
-      all.Add(pad);
-      all.Add(mid);
-      if (edges[k].after == 2) {
-        all.Add(mid);
-        all.Add(tiny);
-      }
-      const int got = browserLoginPasteText(all, &dropped).GetLength();
-
-      if (got != edges[k].want || dropped != edges[k].dropped) {
-        snprintf(msg, sizeof(msg), "paste cap case %d gave %d bytes dropping %d, "
-                 "expected %d dropping %d", k, got, dropped, edges[k].want, edges[k].dropped);
-        *err = msg;
-        return 0;
-      }
-      nchecks++;
+    browserLoginCookieView(second, &view);
+    if (view.expires != 4102444800LL || view.size != sizeof(view) || view.secure != 0
+        || view.http_only != 1 || view.host_only != 0
+        || view.same_site != HTS_BL_SAMESITE_STRICT) {
+      *err = "a dated HttpOnly Strict cookie lost its size, expiry or a flag";
+      return 0;
     }
-  }
-  {
-    /* The engine reads a paste starting with "curl" as a cURL command. */
-    CSimpleArray<CookieRecord> one;
-    CookieRecord c;
-    int dropped = -1;
+    nchecks++;
+    /* The engine drops a "" path, and defaults only a NULL one to "/". */
+    if (view.path != NULL) {
+      *err = "an empty cookie path reached the engine as \"\" rather than NULL";
+      return 0;
+    }
+    nchecks++;
+    dll.http_only = 0;
+    dll.host_only = 1;
+    const BrowserLoginCookie third = browserLoginCookieCopy(&dll);
 
-    c.domain = "curl";
-    c.name = "id";
-    one.Add(c);
-    const CString text = browserLoginPasteText(one, &dropped);
-
-    if (text.Left(1) != "#" || text.Find("\ncurl\t") < 0 || dropped != 0) {
-      *err = "a cookie for the host curl starts the paste, which then reads as cURL";
+    browserLoginCookieView(third, &view);
+    if (view.secure != 0 || view.http_only != 0 || view.host_only != 1) {
+      *err = "a host-only cookie lost its flag on its way to the engine";
       return 0;
     }
     nchecks++;
