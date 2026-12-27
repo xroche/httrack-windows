@@ -547,6 +547,9 @@ void firstLineOf(const char *msg, char *dest, size_t size);
    finished mirror, which the caller titles with LANG_F18b. Exposed for --selftest. */
 void WhttEndTitleFor(WhttEndPanel panel, const char *body, char *dest, size_t size);
 
+/* Does PATH exist and hold at least one byte? */
+BOOL WhttFileHasData(const char *path);
+
 /* The engine's defaults, for telling the user what a field left empty will do. Never
    freed, because hts_free_opt() stops every running FTP worker. */
 const httrackp* WhttEngineDefaults();
