@@ -258,6 +258,7 @@
     <ClInclude Include="BatchUpdate.h" />
     <ClInclude Include="BuildOptions.h" />
     <ClInclude Include="browser-login.h" />
+    <ClInclude Include="browser-login-cookie.h" />
     <ClInclude Include="CatchUrl.h" />
     <ClInclude Include="catch-session.h" />
     <ClInclude Include="relogin.h" />

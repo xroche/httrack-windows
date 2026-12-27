@@ -21,7 +21,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_LINE = "browser login helpers ok on 100 checks"
+EXPECTED_LINE = "browser login helpers ok on 97 checks"
 
 
 def read(path):
@@ -63,17 +63,6 @@ def engine_space_set(htssafe):
     return "\n".join(out)
 
 
-def engine_curl_test(htsbundle):
-    """The engine's test for a pasted cURL command, which a paste must never pass."""
-    out = []
-    for name in ("curl_join", "paste_is_curl"):
-        m = re.search(r"^static \w+ %s\(.*?^\}$" % name, htsbundle, re.M | re.S)
-        if m is None:
-            sys.exit("no %s() in the engine's htsbundle.c" % name)
-        out.append(m.group(0))
-    return "\n".join(out)
-
-
 def engine_paste_flags(library):
     """The engine's paste flag values, which the flag cases compare against."""
     found = re.findall(
@@ -97,9 +86,8 @@ def main():
     htscore = os.path.join(args.engine, "src", "htscore.c")
     htscoremain = os.path.join(args.engine, "src", "htscoremain.c")
     htssafe = os.path.join(args.engine, "src", "htssafe.h")
-    htsbundle = os.path.join(args.engine, "src", "htsbundle.c")
     library = os.path.join(args.engine, "src", "httrack-library.h")
-    for path in (htscore, htscoremain, htssafe, htsbundle, library):
+    for path in (htscore, htscoremain, htssafe, library):
         if not os.path.exists(path):
             sys.exit(
                 "%s: no engine source, so the token scanner cannot be the engine's. "
@@ -188,7 +176,8 @@ def main():
         "browserLoginMovedHost",
         "browserLoginUtf8",
         "browserLoginWriteHeld",
-        "browserLoginPasteText",
+        "browserLoginCookieCopy",
+        "browserLoginCookieView",
         "browserLoginPasteFlags",
     ):
         for other in others:
@@ -199,7 +188,8 @@ def main():
                 )
         if (
             re.search(
-                r"^(CString|BOOL|unsigned int|CSimpleArray<\w+>) %s\(" % name,
+                r"^(CString|BOOL|void|unsigned int|BrowserLoginCookie|CSimpleArray<\w+>) %s\("
+                % name,
                 read(unit),
                 re.M,
             )
@@ -497,6 +487,14 @@ def main():
         sys.exit(
             "browserLoginMakeBundle() no longer takes its flags from the tested helper"
         )
+    # The engine keeps or drops each cookie, so they go through the tested view, never
+    # as a paste.
+    if (
+        "browserLoginCookieView(harvest.cookies[i], &view);" not in login
+        or "args.cookies = cookies.GetData();" not in login
+        or "args.paste" in login
+    ):
+        sys.exit("browserLoginMakeBundle() no longer hands the engine the cookies")
     # A re-login merges into the challenged bundle, under its own name.
     progress = read(os.path.join(ROOT, "WinHTTrack", "inprogress.cpp"))
     if not re.search(
@@ -507,13 +505,6 @@ def main():
         sys.exit("OnRelogin() no longer merges into the challenged bundle")
     if re.search(r"got\.cookies\.GetSize\(\) == 0", handler.group(1)):
         sys.exit("OnBrowserLogin() refuses a login with no cookie again")
-    checked += 1
-
-    # The paste stops where the engine would refuse it, so the two caps must agree.
-    engine_paste = re.search(r"^#define PASTE_MAX (.+)$", read(htsbundle), re.M)
-    ours = re.search(r"^#define BROWSER_PASTE_MAX (.+)$", read(unit), re.M)
-    if engine_paste is None or ours is None or engine_paste.group(1) != ours.group(1):
-        sys.exit("BROWSER_PASTE_MAX no longer matches the engine's PASTE_MAX")
     checked += 1
 
     # The sites a login went through reach the engine only through these three lines.
@@ -537,8 +528,7 @@ def main():
         with open(gen, "w", encoding="utf-8") as f:
             f.write(
                 "/* Copied by tools/test-browser-login-paths.py out of the engine's "
-                "src/htscore.c, src/htscoremain.c, src/htsbundle.c and "
-                "src/htssafe.h. */\n"
+                "src/htscore.c, src/htscoremain.c and src/htssafe.h. */\n"
                 "#include <assert.h>\n#include <ctype.h>\n#include <stddef.h>\n"
                 "#include <string.h>\n"
                 "typedef int hts_boolean;\n#define HTSEXT_API\n"
@@ -547,13 +537,10 @@ def main():
                 '#include "engine-span-shim.h"\n'
                 "%s\n"
                 'extern "C" {\n%s\n%s\n}\n'
-                "%s\n"
-                "int engine_paste_is_curl(const char *s) { return paste_is_curl(s); }\n"
                 % (
                     engine_space_set(read(htssafe)),
                     engine_token_function(read(htscore)),
                     engine_opt_function(read(htscoremain)),
-                    engine_curl_test(read(htsbundle)),
                 )
             )
         # Built and run twice: once as the Windows build sees it, once with the
@@ -581,6 +568,8 @@ def main():
                 + [
                     "-I" + os.path.join(ROOT, "tools"),
                     "-I" + os.path.join(ROOT, "WinHTTrack"),
+                    # htsbrowserlogin.h, the helper DLL's cookie
+                    "-I" + os.path.join(args.engine, "src"),
                 ],
                 check=True,
             )

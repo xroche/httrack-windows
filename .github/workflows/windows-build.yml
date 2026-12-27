@@ -1555,11 +1555,11 @@ jobs:
             Write-Host "--- selftest stdout ---`n$so"
             throw 'WhttBrowserLogin.dll did not load beside the staged binaries'
           }
-          if ("$so" -notmatch 'browser login helpers ok on 100 checks') {
+          if ("$so" -notmatch 'browser login helpers ok on 97 checks') {
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the browser-login path checks did not run every case'
           }
-          if ("$so" -notmatch 'browser login host ok on 28 checks') {
+          if ("$so" -notmatch 'browser login host ok on 30 checks') {
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the browser-login host checks did not run every case'
           }
