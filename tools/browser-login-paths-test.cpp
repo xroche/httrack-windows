@@ -30,7 +30,7 @@ char *strdupt_utf8(const char *s) {
 }
 
 /* Both callers pin the count, so a case deleted from the unit reds here as well. */
-#define BL_EXPECTED_CHECKS 97
+#define BL_EXPECTED_CHECKS 100
 
 int main(void) {
   CString err;

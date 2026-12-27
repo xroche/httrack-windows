@@ -36,19 +36,19 @@ Please visit our Website: http://www.httrack.com
 
 #include "htsbrowserlogin.h"
 
-/* One harvested cookie, its strings UTF-8 as the helper DLL gave them. The engine
-   decides which cookies a bundle keeps, so nothing here is filtered. */
+/* One harvested cookie. RAW holds the DLL's fields with its string pointers NULL, and the
+   strings are our UTF-8 copies. The engine decides which cookies a bundle keeps, so
+   nothing here is filtered. */
 struct BrowserLoginCookie {
+  hts_browser_login_cookie raw;
   CString name, value, domain, path;
-  /* Seconds since the epoch, or -1 for a session cookie. The engine reads 0 as expired. */
-  int64_t expires = -1;
-  int32_t secure = 0, httpOnly = 0, hostOnly = 0, sameSite = 0;
 };
 
-/* Returns a copy of COOKIE, whose strings live only for the DLL's callback. */
+/* Copies COOKIE, because its strings die when the DLL's callback returns. */
 BrowserLoginCookie browserLoginCookieCopy(const hts_browser_login_cookie *cookie);
 
-/* Fills VIEW with C for the engine. VIEW points into C, so C must outlive it. */
+/* Fills VIEW with C for the engine. VIEW points into C, so C must outlive it. An empty
+   path goes as NULL, which the engine reads as "/". */
 void browserLoginCookieView(const BrowserLoginCookie &c, hts_browser_login_cookie *view);
 
 #endif

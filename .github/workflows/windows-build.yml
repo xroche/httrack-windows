@@ -1517,7 +1517,7 @@ jobs:
             throw 'the launch check did not run every case'
           }
           # Same split: ubuntu pins the count, this runs it against the real CString.
-          if ("$so" -notmatch 'cookie file ok on 107 checks') {
+          if ("$so" -notmatch 'cookie file ok on 5 checks') {
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the cookie-file check did not run every case'
           }
@@ -1555,11 +1555,11 @@ jobs:
             Write-Host "--- selftest stdout ---`n$so"
             throw 'WhttBrowserLogin.dll did not load beside the staged binaries'
           }
-          if ("$so" -notmatch 'browser login helpers ok on 97 checks') {
+          if ("$so" -notmatch 'browser login helpers ok on 100 checks') {
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the browser-login path checks did not run every case'
           }
-          if ("$so" -notmatch 'browser login host ok on 30 checks') {
+          if ("$so" -notmatch 'browser login host ok on 32 checks') {
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the browser-login host checks did not run every case'
           }

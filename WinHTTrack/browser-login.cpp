@@ -412,9 +412,9 @@ BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest
                                               const char *login, const char *name) {
   const BOOL dryRun = mode == BrowserLoginCheckOnly;
   BrowserLoginBundleInfo info;
-  /* The cookies are UTF-8 as the DLL gave them, and the rest is in the ANSI codepage. */
   CSimpleArray<hts_browser_login_cookie> views;
-  CSimpleArray<const hts_browser_login_cookie *> cookies;
+  CSimpleArray<const hts_browser_login_cookie *> pointers;
+  /* The cookies are UTF-8 as the DLL gave them, and the rest is in the ANSI codepage. */
   const CString agent = browserLoginUtf8(harvest.userAgent);
   const CString landed = browserLoginUtf8(browserLoginSafeUrl(harvest.finalUrl));
   const CString dir = dryRun ? CString() : browserLoginUtf8(folder);
@@ -428,13 +428,13 @@ BrowserLoginBundleInfo browserLoginMakeBundle(const BrowserLoginHarvest &harvest
     browserLoginCookieView(harvest.cookies[i], &view);
     views.Add(view);
   }
-  /* Taken once VIEWS stops growing, because a growing array moves its items. */
+  /* Take the pointers after VIEWS stops growing, because growth moves its items. */
   for(int i = 0 ; i < views.GetSize() ; i++)
-    cookies.Add(&views[i]);
+    pointers.Add(&views[i]);
   memset(&args, 0, sizeof(args));
   args.size = sizeof(args);
-  args.cookies = cookies.GetData();
-  args.ncookies = (size_t) cookies.GetSize();
+  args.cookies = pointers.GetData();
+  args.ncookies = (size_t) pointers.GetSize();
   args.folder = dir;
   args.agent = agent;
   args.url = url != NULL ? url : (LPCSTR) landed;
@@ -633,22 +633,44 @@ int browserLoginHostCheckCases(CString *err) {
     const int32_t result = fakeLogin(FakeHarvests, got);
     HOST_CHECK(browserLoginHarvested(result), "the close button lost the login");
     HOST_CHECK(got.cookies.GetSize() == 1 && got.cookies[0].name == "sid"
-               && got.cookies[0].expires <= 0,
+               && got.cookies[0].raw.expires == -1,
                "the harvested cookie did not arrive whole");
     HOST_CHECK(got.pages.GetSize() == 1 && got.userAgent == "UA/1"
                && got.finalUrl == "https://b.example/home",
                "the harvest lost its sites, agent or address");
-    /* The real engine, so a session cookie sent as 0 counts as expired and reds here. */
+    /* Runs the real engine, which counts a session cookie sent as 0 as expired. */
+    const BrowserLoginCookie session = got.cookies[0];
     BrowserLoginBundleInfo made = browserLoginMakeBundle(got, BrowserLoginCheckOnly, CString());
     HOST_CHECK(made.ok && made.cookies == 1 && made.dropped == 0,
                "the engine did not keep the harvested session cookie");
-    BrowserLoginCookie expired = got.cookies[0];
+    BrowserLoginHarvest pathless = got;
+    pathless.cookies.RemoveAll();
+    BrowserLoginCookie bare = session;
+    bare.path = "";
+    pathless.cookies.Add(bare);
+    made = browserLoginMakeBundle(pathless, BrowserLoginCheckOnly, CString());
+    HOST_CHECK(made.ok && made.cookies == 1 && made.dropped == 0,
+               "the engine dropped a cookie the browser gave no path");
+    BrowserLoginCookie expired = session;
     expired.name = "old";
-    expired.expires = 1;
+    expired.raw.expires = 1;
     got.cookies.Add(expired);
     made = browserLoginMakeBundle(got, BrowserLoginCheckOnly, CString());
     HOST_CHECK(made.ok && made.cookies == 1 && made.dropped == 1,
                "the engine's count of left-out cookies did not reach the GUI");
+    /* Cookies of the start site that overflow the jar refuse the whole bundle. */
+    BrowserLoginHarvest full = got;
+    full.cookies.RemoveAll();
+    for(int i = 0 ; i < 12 ; i++) {
+      BrowserLoginCookie big = session;
+
+      big.name.Format("big%d", i);
+      big.value = CString('v', 3000);
+      full.cookies.Add(big);
+    }
+    made = browserLoginMakeBundle(full, BrowserLoginCheckOnly, CString());
+    HOST_CHECK(!made.ok && !made.error.IsEmpty(),
+               "the engine took start-site cookies that overflow its jar");
     browserLoginCloseOpen();
     HOST_CHECK(fake.closes == 1, "close() called on a login that ended");
   }

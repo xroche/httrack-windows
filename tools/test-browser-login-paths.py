@@ -21,7 +21,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_LINE = "browser login helpers ok on 97 checks"
+EXPECTED_LINE = "browser login helpers ok on 100 checks"
 
 
 def read(path):
@@ -188,8 +188,8 @@ def main():
                 )
         if (
             re.search(
-                r"^(CString|BOOL|void|unsigned int|BrowserLoginCookie|CSimpleArray<\w+>) %s\("
-                % name,
+                r"^(CString|BOOL|void|unsigned int|BrowserLoginCookie"
+                r"|CSimpleArray<\w+>) %s\(" % name,
                 read(unit),
                 re.M,
             )
@@ -491,10 +491,20 @@ def main():
     # as a paste.
     if (
         "browserLoginCookieView(harvest.cookies[i], &view);" not in login
-        or "args.cookies = cookies.GetData();" not in login
+        or "args.cookies = pointers.GetData();" not in login
         or "args.paste" in login
     ):
         sys.exit("browserLoginMakeBundle() no longer hands the engine the cookies")
+    # The DLL's strings die with its callback, so the tested copy has to take them.
+    take = re.search(
+        r"^static int32_t HTS_BL_CALL takeCookie\(.*?^\}", login, re.M | re.S
+    )
+    if take is None or not re.search(
+        r"got\.cookies\.Add\(browserLoginCookieCopy\(cookie\)\);", take.group(0)
+    ):
+        sys.exit(
+            "takeCookie() no longer copies the cookie through browserLoginCookieCopy()"
+        )
     # A re-login merges into the challenged bundle, under its own name.
     progress = read(os.path.join(ROOT, "WinHTTrack", "inprogress.cpp"))
     if not re.search(
@@ -568,7 +578,7 @@ def main():
                 + [
                     "-I" + os.path.join(ROOT, "tools"),
                     "-I" + os.path.join(ROOT, "WinHTTrack"),
-                    # htsbrowserlogin.h, the helper DLL's cookie
+                    # for htsbrowserlogin.h, which declares the DLL's cookie struct
                     "-I" + os.path.join(args.engine, "src"),
                 ],
                 check=True,

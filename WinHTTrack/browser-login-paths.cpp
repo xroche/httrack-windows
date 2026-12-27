@@ -318,32 +318,28 @@ unsigned int browserLoginPasteFlags(BOOL dryRun, BOOL merge) {
 // see browser-login-cookie.h
 BrowserLoginCookie browserLoginCookieCopy(const hts_browser_login_cookie *cookie) {
   BrowserLoginCookie c;
+  const size_t size = cookie->size < sizeof(c.raw) ? cookie->size : sizeof(c.raw);
 
-  c.name = cookie->name != NULL ? cookie->name : "";
-  c.value = cookie->value != NULL ? cookie->value : "";
-  c.domain = cookie->domain != NULL ? cookie->domain : "";
-  c.path = cookie->path != NULL ? cookie->path : "";
-  c.expires = cookie->expires;
-  c.secure = cookie->secure;
-  c.httpOnly = cookie->http_only;
-  c.hostOnly = cookie->host_only;
-  c.sameSite = cookie->same_site;
+  memset(&c.raw, 0, sizeof(c.raw));
+  memcpy(&c.raw, cookie, size);
+  c.raw.size = (uint32_t) sizeof(c.raw);
+  c.name = c.raw.name;
+  c.value = c.raw.value;
+  c.domain = c.raw.domain;
+  c.path = c.raw.path;
+  c.raw.name = c.raw.value = c.raw.domain = c.raw.path = NULL;
   return c;
 }
 
 // see browser-login-cookie.h
 void browserLoginCookieView(const BrowserLoginCookie &c, hts_browser_login_cookie *view) {
-  memset(view, 0, sizeof(*view));
-  view->size = (uint32_t) sizeof(*view);
-  view->secure = c.secure;
-  view->expires = c.expires;
+  *view = c.raw;
   view->name = c.name;
   view->value = c.value;
   view->domain = c.domain;
-  view->path = c.path;
-  view->http_only = c.httpOnly;
-  view->host_only = c.hostOnly;
-  view->same_site = c.sameSite;
+  /* Older engines drop a "" path but default a NULL one. */
+  view->path = c.path.IsEmpty() ? NULL : (const char *) c.path;
+  view->reserved = 0;
 }
 
 /* What a profile folder is called. The sweep reads the run back out of it. */
@@ -830,7 +826,6 @@ int browserLoginCheckCases(CString *err) {
     }
   }
   {
-    /* A session cookie reaches the engine as -1, because the engine reads 0 as expired. */
     hts_browser_login_cookie dll, view;
 
     memset(&dll, 0, sizeof(dll));
@@ -840,37 +835,60 @@ int browserLoginCheckCases(CString *err) {
     dll.value = "v";
     dll.domain = ".example.com";
     dll.path = "/a";
-    const BrowserLoginCookie session = browserLoginCookieCopy(&dll);
+    dll.secure = 1;
+    dll.same_site = HTS_BL_SAMESITE_LAX;
+    dll.reserved = 7;
+    const BrowserLoginCookie first = browserLoginCookieCopy(&dll);
 
-    browserLoginCookieView(session, &view);
-    if (view.expires != -1 || view.size != sizeof(view)) {
+    browserLoginCookieView(first, &view);
+    /* The engine reads 0 as expired. */
+    if (view.expires != -1) {
       snprintf(msg, sizeof(msg), "a session cookie reached the engine expiring at %lld",
                (long long) view.expires);
       *err = msg;
       return 0;
     }
     nchecks++;
-    dll.expires = 4102444800LL;
-    dll.secure = 1;
-    dll.http_only = 1;
-    dll.host_only = 1;
-    dll.same_site = HTS_BL_SAMESITE_STRICT;
-    dll.reserved = 7;
-    const BrowserLoginCookie dated = browserLoginCookieCopy(&dll);
-
-    browserLoginCookieView(dated, &view);
-    if (view.expires != 4102444800LL || view.secure != 1 || view.http_only != 1
-        || view.host_only != 1 || view.same_site != HTS_BL_SAMESITE_STRICT
-        || view.reserved != 0) {
-      *err = "a harvested cookie lost its expiry or a flag on its way to the engine";
+    if (view.size != sizeof(view) || view.reserved != 0) {
+      *err = "a harvested cookie reached the engine with the wrong size or reserved field";
+      return 0;
+    }
+    nchecks++;
+    /* With the second cookie below, every pair of flags differs once, so a swap shows. */
+    if (view.secure != 1 || view.http_only != 0 || view.host_only != 0
+        || view.same_site != HTS_BL_SAMESITE_LAX) {
+      *err = "a secure Lax cookie lost a flag on its way to the engine";
       return 0;
     }
     nchecks++;
     /* The DLL's strings die with its callback, so the view must point at our copy. */
     if (strcmp(view.name, "sid") != 0 || strcmp(view.value, "v") != 0
         || strcmp(view.domain, ".example.com") != 0 || strcmp(view.path, "/a") != 0
-        || view.name == dll.name || view.name != (const char *) dated.name) {
+        || view.name == dll.name || view.name != (const char *) first.name
+        || first.raw.name != NULL) {
       *err = "a harvested cookie's strings are not the copy the engine is handed";
+      return 0;
+    }
+    nchecks++;
+    dll.size = (uint32_t) sizeof(dll) + 16;
+    dll.expires = 4102444800LL;
+    dll.path = "";
+    dll.secure = 0;
+    dll.http_only = 1;
+    dll.same_site = HTS_BL_SAMESITE_STRICT;
+    const BrowserLoginCookie second = browserLoginCookieCopy(&dll);
+
+    browserLoginCookieView(second, &view);
+    if (view.expires != 4102444800LL || view.size != sizeof(view) || view.secure != 0
+        || view.http_only != 1 || view.host_only != 0
+        || view.same_site != HTS_BL_SAMESITE_STRICT) {
+      *err = "a dated HttpOnly Strict cookie lost its size, expiry or a flag";
+      return 0;
+    }
+    nchecks++;
+    /* An older engine drops a "" path, and defaults only a NULL one to "/". */
+    if (view.path != NULL) {
+      *err = "an empty cookie path reached the engine as \"\" rather than NULL";
       return 0;
     }
     nchecks++;
