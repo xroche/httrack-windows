@@ -158,6 +158,7 @@ user32.SetTimer.restype = ctypes.c_size_t
 user32.KillTimer.argtypes = [wintypes.HWND, ctypes.c_size_t]
 WM_ENABLE, WM_CLOSE, BM_CLICK = 0x000A, 0x0010, 0x00F5
 WS_POPUP, WS_VISIBLE, WS_OVERLAPPEDWINDOW = 0x80000000, 0x10000000, 0x00CF0000
+WS_EX_DLGMODALFRAME, WS_EX_TOOLWINDOW = 0x00000001, 0x00000080
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(
     LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
@@ -208,6 +209,18 @@ user32.EnableWindow.argtypes = [wintypes.HWND, wintypes.BOOL]
 user32.DestroyWindow.argtypes = [wintypes.HWND]
 kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
 kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+kernel32.FreeLibrary.argtypes = [wintypes.HMODULE]
+kernel32.CreateFileW.argtypes = [
+    wintypes.LPCWSTR,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.LPVOID,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.HANDLE,
+]
+kernel32.CreateFileW.restype = wintypes.HANDLE
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 
 failures = []
 checks = 0
@@ -388,7 +401,8 @@ class Driver:
         kernel32.SetEnvironmentVariableW("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args)
         if ctypes.windll.ole32.OleInitialize(None) not in (0, 1):
             raise SystemExit("OleInitialize failed")
-        self.dll = ctypes.CDLL(dll_path)
+        self.dll_path = os.path.abspath(dll_path)
+        self.dll = ctypes.CDLL(self.dll_path)
         get = self.dll.hts_browser_login_get
         get.restype = ctypes.POINTER(Api)
         get.argtypes = [U32]
@@ -399,6 +413,7 @@ class Driver:
         self.api = get(ABI).contents
         self.test = gett(ABI).contents
         self.tracer = Tracer()
+        self.memory_names = set()  # MEMORY profiles opened and not forgotten
 
     def state(self):
         with urllib.request.urlopen(self.srv["http"] + "/state", timeout=10) as r:
@@ -478,8 +493,10 @@ class Driver:
         check(bool(hwnd) and bool(button), "found the %s button" % text)
         user32.PostMessageW(button, BM_CLICK, 0, 0)
 
-    def check_forget(self, r, profile, mode, folder, what):
-        """OK deletes the folder. DEFERRED lists it, and open() on it is BUSY."""
+    def check_forget(self, r, profile, mode, folder, what, shared=False):
+        """OK deletes the folder, unless SHARED with a live MEMORY profile.
+
+        DEFERRED lists it, and open() on it is BUSY."""
         check(r in (OK, DEFERRED), "%s: %d" % (what, r))
         if r == DEFERRED:
             sess = Session("about:blank", profile, mode=mode)
@@ -497,8 +514,17 @@ class Driver:
                 os.path.abspath(folder).lower() in listed,
                 "%s: DEFERRED, pending-delete lists it" % what,
             )
-        elif r == OK:
+        elif r == OK and not shared:
             check(not os.path.exists(folder), "%s: OK deleted the folder" % what)
+
+    def forget_memory(self, name, what):
+        """forget() a MEMORY profile. The browser folder stays while another lives."""
+        n = len(self.tracer.events)
+        r = self.api.forget(name.encode(), MEMORY, 10000)
+        self.memory_names.discard(name)
+        folder = self.memory_folder()
+        self.check_forget(r, name, MEMORY, folder, what, bool(self.memory_names))
+        return n
 
     def destroyed_after(self, n, detail):
         return any(
@@ -588,10 +614,12 @@ class Driver:
             sess.callback_threads == {sess.thread}, "callbacks run on the open() thread"
         )
         check(sess.info.get("user-agent") == "BLConformance/1.0", "user_agent override")
+        dpi = user32.GetDpiForSystem()
+        unit = "" if dpi == 96 else " in logical pixels at %d DPI" % dpi
         check(
             sess.info.get("window-size") == "800x600",
-            "window-size is the configured web view size in logical pixels: %r"
-            % sess.info.get("window-size"),
+            "window-size is the configured 800x600 web view%s: %r"
+            % (unit, sess.info.get("window-size")),
         )
         check(
             sess.info.get("final-url", "").startswith(base + "/protected"),
@@ -746,11 +774,21 @@ class Driver:
 
         disc = Session(base + "/protected", profile)
         did, _ = self.open(disc)
-        self.wait_nav(disc, base + "/protected")
+        check(self.wait_nav(disc, base + "/protected"), "discard: the page loads")
         self.api.close(did, DISCARD)
         check(self.wait_end(disc), "close(DISCARD) ends it")
         check(disc.result == DISCARDED, "close(DISCARD) is DISCARDED")
         check("cookie" not in disc.events, "DISCARDED delivers no cookie")
+
+        odd = Session(base + "/protected", profile)
+        oid, _ = self.open(odd)
+        check(self.wait_nav(odd, base + "/protected"), "close(7): the page loads")
+        self.api.close(oid, 7)
+        check(self.wait_end(odd), "close(7) ends it")
+        check(
+            odd.result == BAD_REQUEST, "close(7) is BAD_REQUEST (got %r)" % odd.result
+        )
+        check("cookie" not in odd.events, "close(7) delivers no cookie")
 
         win = Session(base + "/protected", profile)
         self.open(win)
@@ -926,25 +964,42 @@ class Driver:
         sess = Session("about:blank", profile)
         sess.req.parent = parent
         sid, _ = self.open(sess)
-        popup = user32.CreateWindowExW(
-            0,
-            "STATIC",
-            "",
-            WS_POPUP | WS_VISIBLE,
-            0,
-            0,
-            80,
-            40,
-            parent,
-            None,
-            inst,
-            None,
-        )
+
+        def owned(ex):
+            return user32.CreateWindowExW(
+                ex,
+                "STATIC",
+                "",
+                WS_POPUP | WS_VISIBLE,
+                0,
+                0,
+                80,
+                40,
+                parent,
+                None,
+                inst,
+                None,
+            )
+
+        # Control: a tool palette is no dialog, so the end enables the parent anyway.
+        palette = owned(WS_EX_TOOLWINDOW)
         self.api.close(sid, DISCARD)
         check(self.wait_end(sess), "parent: the second session ends")
         check(
+            user32.IsWindowEnabled(parent),
+            "an owned tool window does not keep the parent disabled",
+        )
+        user32.DestroyWindow(palette)
+
+        sess = Session("about:blank", profile)
+        sess.req.parent = parent
+        sid, _ = self.open(sess)
+        popup = owned(WS_EX_DLGMODALFRAME)
+        self.api.close(sid, DISCARD)
+        check(self.wait_end(sess), "parent: the third session ends")
+        check(
             not user32.IsWindowEnabled(parent),
-            "a host window without a caption keeps the parent disabled",
+            "a captionless host dialog keeps the parent disabled",
         )
         user32.DestroyWindow(popup)
         user32.EnableWindow(parent, True)
@@ -1064,6 +1119,7 @@ class Driver:
         check(found, "positive control: KEEP writes the storage marker to disk")
 
         name = "conformance-memory"
+        self.memory_names.add(name)
         sess, marker = self.storage_session(name, MEMORY)
         check(sess.named("persist"), "MEMORY: login cookies harvested")
         r, got = self.read_cookies(name, MEMORY)
@@ -1079,9 +1135,7 @@ class Driver:
             pump_until(lambda: False, 1)
             leaked = self.scan(self.own_root(), [str(marker)])
         check(marker and not leaked, "MEMORY: the storage marker never reaches disk")
-        n = len(self.tracer.events)
-        r = self.api.forget(name.encode(), MEMORY, 10000)
-        self.check_forget(r, name, MEMORY, self.memory_folder(), "forget(MEMORY)")
+        n = self.forget_memory(name, "forget(MEMORY)")
         check(self.destroyed_after(n, name), "trace: PROFILE_DESTROYED %s" % name)
         r, got = self.read_cookies(name, MEMORY)
         check(r == OK and not got, "MEMORY: nothing left after forget()")
@@ -1089,6 +1143,7 @@ class Driver:
     def memory_keeper_gone(self):
         """A MEMORY profile whose browser died with no window open starts a new one."""
         name = "conformance-keeper"
+        self.memory_names.add(name)
         base = self.srv["https_localhost"]
         self.reset()
         self.configure(script=self.login_js, done=base + "/protected")
@@ -1110,8 +1165,7 @@ class Driver:
         check(
             again.result == DISCARDED, "keeper gone: DISCARDED (got %r)" % again.result
         )
-        r = self.api.forget(name.encode(), MEMORY, 10000)
-        self.check_forget(r, name, MEMORY, self.memory_folder(), "forget(keeper)")
+        self.forget_memory(name, "forget(keeper)")
 
     def fresh(self, profile):
         """FRESH empties the profile before the window opens."""
@@ -1129,35 +1183,181 @@ class Driver:
         check(not sess.named("persist"), "FRESH: the KEEP login cookie is gone")
 
     def null_profile(self):
-        """Two sessions with a NULL profile share the backend's default."""
+        """Sessions with a NULL profile share the backend's default.
+
+        They stay open together because the login is a session cookie, and the login
+        script stays on, so a profile that was not shared would log in again."""
         self.reset()
         base = self.srv["https_localhost"]
-        self.configure(script=self.login_js, done=base + "/protected")
-        first = Session(base + "/protected", None)
-        r = self.api.run(ctypes.byref(first.req))
-        check(r == DONE_BUTTON, "NULL profile: login (got %d)" % r)
-        self.configure()
-        # Session cookies end with the browser, so the persistent one shows the sharing.
-        second = Session(base + "/", None)
-        sid, _ = self.open(second)
-        check(self.wait_nav(second, base), "NULL profile: a second session loads")
-        self.api.close(sid, HARVEST)
-        check(self.wait_end(second) and second.result == DONE_HOST, "NULL: harvest")
+        self.configure(script=self.login_js)
+        sessions = [Session(base + "/protected", None) for _ in range(3)]
+        first, second, third = sessions
+        fid, _ = self.open(first)
+        check(self.wait_nav(first, base + "/protected"), "NULL profile: login")
+        ids = [fid]
+        for sess in (second, third):
+            sid, _ = self.open(sess)
+            ids.append(sid)
+            check(self.wait_nav(sess, base + "/protected"), "NULL profile: signed in")
+        check(
+            self.state()["logins"] == 1,
+            "NULL profile: no second login (got %d)" % self.state()["logins"],
+        )
+        third.stop_after = 1
+        for sess, sid in zip(sessions, ids):
+            self.api.close(sid, HARVEST)
+            check(self.wait_end(sess) and sess.result == DONE_HOST, "NULL: harvest")
         mine, theirs = first.named("persist"), second.named("persist")
         check(
             mine and theirs and mine[0]["value"] == theirs[0]["value"],
             "NULL profile: the second session has the first one's login cookie",
         )
-        check(self.state()["logins"] == 1, "NULL profile: no second login")
-        third = Session(base + "/", None)
-        third.stop_after = 1
-        tid, _ = self.open(third)
-        self.wait_nav(third, base)
-        self.api.close(tid, HARVEST)
-        check(self.wait_end(third) and third.result == DONE_HOST, "NULL: third harvest")
+        check(len(first.cookies) > 1, "control: the profile holds several cookies")
         check(len(third.cookies) == 1, "on_cookie returning 0 takes no more")
+        r, got = self.read_cookies(None, KEEP)
+        check(
+            r == OK and mine and dict(got).get("persist") == mine[0]["value"],
+            "cookies(NULL) reads the NULL sessions' profile",
+        )
         r = self.api.forget(None, KEEP, 10000)
-        check(r in (OK, DEFERRED), "forget(NULL): %d" % r)
+        default = os.path.join(self.own_root(), "default")
+        self.check_forget(r, None, KEEP, default, "forget(NULL)")
+
+    def deferred(self):
+        """forget() on a folder it cannot delete answers DEFERRED, and a later load
+        of the DLL deletes it."""
+        folder = os.path.join(self.tmp, "deferred")
+        os.makedirs(folder, exist_ok=True)
+        held = os.path.join(folder, "held.bin")
+        with open(held, "wb") as f:
+            f.write(b"x")
+        # GENERIC_READ, shared for read and write but not delete, OPEN_EXISTING.
+        handle = kernel32.CreateFileW(held, 0x80000000, 3, None, 3, 0, None)
+        if not check(handle not in (None, -1), "opened a file without delete sharing"):
+            return
+        try:
+            r = self.api.forget(folder.encode(), KEEP, 0)
+            check(r == DEFERRED, "forget() on a held folder is DEFERRED (got %d)" % r)
+            self.check_forget(r, folder, KEEP, folder, "forget(held)")
+        finally:
+            kernel32.CloseHandle(handle)
+        load = "import ctypes, sys; ctypes.CDLL(sys.argv[1]).hts_browser_login_get(%d)"
+        end = time.time() + 30
+        while os.path.exists(folder) and time.time() < end:
+            subprocess.run([sys.executable, "-c", load % ABI, self.dll_path])
+            time.sleep(1)
+        check(not os.path.exists(folder), "the next load deletes the deferred folder")
+
+    def clear_discard(self, profile):
+        """A session discarded during its own Clear keeps the profile locked until the
+        wipe completes, and the wipe traces nothing for the ended session."""
+        base = self.srv["https_localhost"]
+        self.reset()
+        self.configure(script=self.login_js)
+        other = Session(base + "/protected", profile)
+        self.open(other)
+        check(self.wait_nav(other, base + "/protected"), "clear-discard: signed in")
+        old = self.state()["issued"][-1]["cookies"].get("persist")
+        sess = Session(base + "/protected", profile)
+        sid, _ = self.open(sess)
+        check(self.wait_nav(sess, base + "/protected"), "clear-discard: second window")
+
+        def hook():
+            self.api.close(sid, DISCARD)
+            self.api.close(other.id, HARVEST)
+
+        sess.clear_hook = hook
+        self.click(sess, "Clear login")
+        check(self.wait_end(sess, 30), "clear-discard: the session ends")
+        check(
+            sess.result == DISCARDED, "clear-discard: DISCARDED (got %r)" % sess.result
+        )
+        check(self.wait_end(other, 30), "clear-discard: the other session ends")
+        check(
+            other.result == DONE_HOST,
+            "clear-discard: the other harvest is DONE_HOST (got %r)" % other.result,
+        )
+        pump_until(lambda: False, 5)
+        got = other.named("persist")
+        check(
+            not got or got[0]["value"] != old,
+            "clear-discard: a harvest waits for the wipe of a discarded session",
+        )
+        closed = [
+            i for i, e in enumerate(self.tracer.events) if e[:2] == (sid, EV_CLOSE)
+        ]
+        start = closed[0] if closed else 0
+        late = [e for e in self.tracer.events[start:] if e[:2] == (sid, EV_CLEAR)]
+        check(
+            closed and not late, "clear-discard: no CLEAR trace after the session ended"
+        )
+
+    def fresh_twice(self, profile):
+        """Two FRESH sessions on one profile each wait for a wipe before any page."""
+        base = self.srv["https_localhost"]
+        self.reset()
+        self.configure(script=self.login_js, done=base + "/protected")
+        login = Session(base + "/protected", profile)
+        r = self.api.run(ctypes.byref(login.req))
+        check(r == DONE_BUTTON, "fresh-twice: signed in (got %d)" % r)
+        self.configure()
+        n = len(self.tracer.events)
+        pair = [Session(base + "/protected", profile, mode=FRESH) for _ in range(2)]
+        ids = [self.open(sess)[0] for sess in pair]
+        for sess in pair:
+            check(self.wait_nav(sess, base + "/login"), "fresh-twice: asks for a login")
+        loaded = [
+            e
+            for e in self.tracer.events[n:]
+            if e[0] in ids
+            and e[1] == EV_NAV_DONE
+            and "/protected" in (e[2] or "")
+            and not (e[2] or "").startswith(base + "/login")
+        ]
+        check(not loaded, "fresh-twice: no window loads the old login: %r" % loaded)
+        for sess, sid in zip(pair, ids):
+            self.api.close(sid, HARVEST)
+            check(self.wait_end(sess), "fresh-twice: ends")
+            check(
+                sess.result == DONE_HOST,
+                "fresh-twice: DONE_HOST (got %r)" % sess.result,
+            )
+            check(not sess.named("persist"), "fresh-twice: no login cookie")
+
+    def fresh_closed(self, profile):
+        """A FRESH session closed before its browser starts still wipes first."""
+        base = self.srv["https_localhost"]
+        self.reset()
+        self.configure(script=self.login_js, done=base + "/protected")
+        login = Session(base + "/protected", profile)
+        r = self.api.run(ctypes.byref(login.req))
+        check(r == DONE_BUTTON, "fresh-closed: signed in (got %d)" % r)
+        self.configure()
+        r, got = self.read_cookies(profile, KEEP)
+        check("persist" in dict(got), "fresh-closed: the profile holds persist")
+        sess = Session(base + "/protected", profile, mode=FRESH)
+        # open() does not pump, so this close() lands before the browser exists.
+        sid, r = self.open(sess)
+        check(r == OK, "fresh-closed: open (got %d)" % r)
+        self.api.close(sid, HARVEST)
+        check(self.wait_end(sess), "fresh-closed: ends")
+        check(
+            sess.result == DONE_HOST,
+            "fresh-closed: DONE_HOST (got %r)" % sess.result,
+        )
+        check(not sess.named("persist"), "fresh-closed: the harvest has no old login")
+        r, got = self.read_cookies(profile, KEEP)
+        check(r == OK, "fresh-closed: cookies() after (got %d)" % r)
+        check("persist" not in dict(got), "fresh-closed: the profile was wiped")
+
+    def pinned(self):
+        """Once used, the DLL stays loaded however often the host frees it."""
+        name = os.path.basename(self.dll_path)
+        kernel32.FreeLibrary(self.dll._handle)
+        check(
+            bool(kernel32.GetModuleHandleW(name)),
+            "FreeLibrary does not unload the DLL after first use",
+        )
 
     def forget_keep(self, profile):
         n = len(self.tracer.events)
@@ -1241,6 +1441,11 @@ class Driver:
             ("no-browser", self.no_browser),
             ("gone", lambda: self.browser_gone(os.path.join(self.tmp, "gone"))),
             ("clear-gone", lambda: self.clear_then_gone(os.path.join(self.tmp, "cg"))),
+            ("clear-discard", lambda: self.clear_discard(os.path.join(self.tmp, "cd"))),
+            ("fresh-twice", lambda: self.fresh_twice(os.path.join(self.tmp, "f2"))),
+            ("fresh-closed", lambda: self.fresh_closed(os.path.join(self.tmp, "fc"))),
+            ("deferred", self.deferred),
+            ("pinned", self.pinned),
         ]
         for name, step in steps:
             print("== %s" % name, flush=True)

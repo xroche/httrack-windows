@@ -90,6 +90,8 @@ jobs:
         run: python3 tools/test-argv-caps.py --engine engine
       - name: The proxy the options offer from the Windows settings
         run: python3 tools/test-system-proxy.py
+      - name: The scheduled start time
+        run: python3 tools/test-schedule-time.py
       # Same reason, and the lengths a cookie is held against are cookie_add()'s.
       - name: The login cookies.txt the engine preloads
         run: python3 tools/test-cookie-file.py --engine engine
@@ -516,21 +518,6 @@ jobs:
           ref: ${{ vars.HTTRACK_ENGINE_REF }}
           path: httrack
 
-      # TEMPORARY until the engine pin includes httrack #2952: delete before merge.
-      - name: Fetch the browser-login headers from httrack #2952 (TEMPORARY)
-        shell: pwsh
-        run: |
-          $sha = '9aca2ea5d07adacb703c87cc35a3976526f02e9a'
-          foreach ($p in 'src/htsbrowserlogin.h', 'tests/browserlogin/htsbrowserlogin_test.h',
-                         'tests/browserlogin/blserver.py', 'tests/browserlogin/automation.js',
-                         'tests/browserlogin/testcert.pem', 'tests/browserlogin/testkey.pem') {
-            $dst = Join-Path httrack $p
-            if (Test-Path $dst) { continue }
-            New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
-            Invoke-WebRequest "https://raw.githubusercontent.com/xroche/httrack/$sha/$p" -OutFile $dst
-            Write-Host "fetched $p from $sha"
-          }
-
       - name: Locate MSBuild
         shell: pwsh
         run: |
@@ -611,21 +598,6 @@ jobs:
           ref: ${{ vars.HTTRACK_ENGINE_REF }}
           path: httrack
           submodules: recursive
-
-      # TEMPORARY until the engine pin includes httrack #2952: delete before merge.
-      - name: Fetch the browser-login headers from httrack #2952 (TEMPORARY)
-        shell: pwsh
-        run: |
-          $sha = '9aca2ea5d07adacb703c87cc35a3976526f02e9a'
-          foreach ($p in 'src/htsbrowserlogin.h', 'tests/browserlogin/htsbrowserlogin_test.h',
-                         'tests/browserlogin/blserver.py', 'tests/browserlogin/automation.js',
-                         'tests/browserlogin/testcert.pem', 'tests/browserlogin/testkey.pem') {
-            $dst = Join-Path httrack $p
-            if (Test-Path $dst) { continue }
-            New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
-            Invoke-WebRequest "https://raw.githubusercontent.com/xroche/httrack/$sha/$p" -OutFile $dst
-            Write-Host "fetched $p from $sha"
-          }
 
       # Same reason as the anchors below: the engine is unpinned, so a translator's edit
       # upstream reaches the title bar here with nothing in between.
@@ -1529,7 +1501,7 @@ jobs:
           }
           # Nothing else holds the counts the binding check prints, and a loop that
           # stopped running would otherwise still exit 0.
-          if ("$so" -notmatch "winprofile bindings ok on 533 checks over 101 keys and 9 catalog lists in $nlangs languages \(26 table rows skipped\)") {
+          if ("$so" -notmatch "winprofile bindings ok on 564 checks over 107 keys and 10 catalog lists in $nlangs languages \(24 table rows skipped\)") {
             Write-Host "--- selftest stdout ---`n$so"
             throw 'the winprofile binding check did not run every loop'
           }
