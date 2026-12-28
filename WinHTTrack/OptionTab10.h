@@ -80,6 +80,8 @@ protected:
 	afx_msg void Onproxyconfigure();
 	virtual BOOL OnInitDialog();
 	afx_msg void OnChangeprox();
+	// Moves a trailing ":port" to the port box when the field loses focus or the page saves.
+	afx_msg void TakePortFromProxy();
 	afx_msg void OnPwdhide();
 	afx_msg HBRUSH OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor);
 	//}}AFX_MSG

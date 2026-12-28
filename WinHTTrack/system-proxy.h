@@ -43,7 +43,8 @@ Please visit our Website: http://www.httrack.com
 bool systemProxyHost(const char *server, char *host, size_t size);
 
 /* Returns the offset of the port colon in the proxy page's field "[login:password@]host[:port]",
-   or -1. Only the text after the last '@' counts. An IPv6 host needs brackets to carry a port. */
+   or -1. Only the text after the last '@' counts, and the port holds only digits. An IPv6 host
+   needs brackets to carry a port. */
 int proxyPortColon(const char *field);
 
 #endif

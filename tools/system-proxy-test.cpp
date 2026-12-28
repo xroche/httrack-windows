@@ -75,6 +75,10 @@ int main(void) {
     { "[::1", -1 },
     { "fe80::1", -1 },
     { "", -1 },
+    { "proxy.lan:", 9 },
+    { "user:secret", -1 },
+    { "u:p@proxy.lan:80x", -1 },
+    { "u:p@[::1]:x", -1 },
   };
   for(size_t k = 0 ; k < sizeof(fields) / sizeof(fields[0]) ; k++) {
     const int got = proxyPortColon(fields[k].field);
