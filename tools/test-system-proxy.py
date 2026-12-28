@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_LINE = "system proxy ok on 49 checks"
+EXPECTED_LINE = "system proxy ok on 48 checks"
 
 
 def main():

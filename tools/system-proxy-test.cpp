@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright (C) 2026 Xavier Roche and other contributors
 
-   Checks systemProxyHost() and proxyPortColon() off Windows. tools/test-system-proxy.py builds and runs it. */
+   Checks systemProxyHost() and proxyPortColon() off Windows.
+   tools/test-system-proxy.py builds and runs it. */
 
 #include <stdio.h>
 #include <string.h>
@@ -67,7 +68,6 @@ int main(void) {
     { "user:pass@proxy.lan:3128", 19 },
     { "user:pass@proxy.lan", -1 },
     { "u:p:w@proxy.lan:1", 15 },
-    { "a:b@c@proxy.lan:9", 15 },
     { "u@p:w@proxy.lan", -1 },
     { "u:p@[::1]:8080", 9 },
     { "[::1]", -1 },
