@@ -326,7 +326,7 @@ void COptionTab10::OnChangeprox()
 
   GetDlgItemText(IDC_prox,st);
 
-  int pos=st.Find(':');
+  int pos=proxyPortColon(st);
   if (pos>=0) {
     port=st.Mid(pos+1);
     st=st.Mid(0,pos);

@@ -42,4 +42,8 @@ Please visit our Website: http://www.httrack.com
    Returns false, with HOST empty, when there is no such host or it does not fit. */
 bool systemProxyHost(const char *server, char *host, size_t size);
 
+/* Returns the offset of the port colon in the proxy page's field "[login:password@]host[:port]",
+   or -1. Only the text after the last '@' counts. An IPv6 host needs brackets to carry a port. */
+int proxyPortColon(const char *field);
+
 #endif

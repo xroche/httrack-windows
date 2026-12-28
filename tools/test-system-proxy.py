@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_LINE = "system proxy ok on 36 checks"
+EXPECTED_LINE = "system proxy ok on 48 checks"
 
 
 def main():
@@ -24,6 +24,10 @@ def main():
             r"if \(systemProxyHost\(data, host, sizeof\(host\)\)\)\s*"
             r"m_ctl_prox\.AddString\(host\);",
             "no longer offers the host systemProxyHost() picked",
+        ),
+        (
+            r"int pos=proxyPortColon\(st\);",
+            "no longer finds the port with proxyPortColon()",
         ),
         (
             r'"ProxyEnable".*?enabled!=0\) \{\s*datasize=sizeof\(data\)-1;',

@@ -113,3 +113,19 @@ bool systemProxyHost(const char *server, char *host, size_t size) {
   }
   return any != NULL && proxyEntryHost(any, anyEnd, host, size);
 }
+
+int proxyPortColon(const char *field) {
+  const char *const at = strrchr(field, '@');
+  const char *const host = at != NULL ? at + 1 : field;
+  const char *colon;
+
+  if (*host == '[') {
+    const char *const end = strchr(host, ']');
+    colon = end != NULL && end[1] == ':' ? end + 1 : NULL;
+  } else {
+    colon = strchr(host, ':');
+    if (colon != NULL && strchr(colon + 1, ':') != NULL)
+      colon = NULL;                       /* a bare IPv6 address */
+  }
+  return colon != NULL ? (int) (colon - field) : -1;
+}
