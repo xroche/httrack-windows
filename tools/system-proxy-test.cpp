@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright (C) 2026 Xavier Roche and other contributors
 
-   Checks systemProxyHost() off Windows. tools/test-system-proxy.py builds and runs it. */
+   Checks systemProxyHost() and proxyPortColon() off Windows. tools/test-system-proxy.py builds and runs it. */
 
 #include <stdio.h>
 #include <string.h>
@@ -57,6 +57,31 @@ int main(void) {
       fprintf(stderr, "FAIL: \"%s\" in %u bytes gave \"%s\" (%d), wanted \"%s\"\n",
               cases[k].server, (unsigned) cases[k].size, host,
               (int) got, cases[k].host);
+      return 1;
+    }
+    n++;
+  }
+  static const struct { const char *field; int colon; } fields[] = {
+    { "proxy.lan:8080", 9 },
+    { "proxy.lan", -1 },
+    { "user:pass@proxy.lan:3128", 19 },
+    { "user:pass@proxy.lan", -1 },
+    { "u:p:w@proxy.lan:1", 15 },
+    { "a:b@c@proxy.lan:9", 15 },
+    { "u@p:w@proxy.lan", -1 },
+    { "u:p@[::1]:8080", 9 },
+    { "[::1]", -1 },
+    { "[::1]x", -1 },
+    { "[::1", -1 },
+    { "fe80::1", -1 },
+    { "", -1 },
+  };
+  for(size_t k = 0 ; k < sizeof(fields) / sizeof(fields[0]) ; k++) {
+    const int got = proxyPortColon(fields[k].field);
+
+    if (got != fields[k].colon) {
+      fprintf(stderr, "FAIL: port colon of \"%s\" at %d, wanted %d\n",
+              fields[k].field, got, fields[k].colon);
       return 1;
     }
     n++;

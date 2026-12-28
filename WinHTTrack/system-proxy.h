@@ -42,4 +42,9 @@ Please visit our Website: http://www.httrack.com
    Returns false, with HOST empty, when there is no such host or it does not fit. */
 bool systemProxyHost(const char *server, char *host, size_t size);
 
+/* Returns the offset in the proxy field FIELD, "[login:password@]host[:port]", of the colon
+   before the port, or -1 when there is none. Only the text after the last '@' is searched,
+   and an IPv6 host needs brackets to carry a port. */
+int proxyPortColon(const char *field);
+
 #endif
