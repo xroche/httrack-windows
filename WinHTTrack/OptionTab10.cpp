@@ -93,6 +93,8 @@ COptionTab10::~COptionTab10()
 void COptionTab10::DoDataExchange(CDataExchange* pDX)
 {
 	CPropertyPage::DoDataExchange(pDX);
+	if (pDX->m_bSaveAndValidate)
+		TakePortFromProxy();      // Enter can press OK without the field losing focus
 	//{{AFX_DATA_MAP(COptionTab10)
 	DDX_Control(pDX, IDC_prox, m_ctl_prox);
 	DDX_Control(pDX, IDC_PWDHIDE, m_ctl_pwdhide);
@@ -114,6 +116,7 @@ BEGIN_MESSAGE_MAP(COptionTab10, CPropertyPage)
 	ON_CBN_SELCHANGE(IDC_prox, OnChangeprox)
 	ON_CBN_EDITCHANGE(IDC_prox, OnChangeprox)
 	ON_CBN_EDITUPDATE(IDC_prox, OnChangeprox)
+	ON_CBN_KILLFOCUS(IDC_prox, TakePortFromProxy)
 	ON_WM_CTLCOLOR()
 	//}}AFX_MSG_MAP
   ON_NOTIFY_EX( TTN_NEEDTEXT, 0, OnToolTipNotify )
@@ -318,20 +321,27 @@ const char* COptionTab10::GetTip(int ID)
 
 
 
+void COptionTab10::TakePortFromProxy()
+{
+  CString st;
+  GetDlgItemText(IDC_prox,st);
+
+  const int pos=proxyPortColon(st);
+  if (pos>=0) {
+    const CString port=st.Mid(pos+1);
+    SetDlgItemTextCP(this, IDC_prox,st.Left(pos));
+    if (port.GetLength())
+      SetDlgItemTextCP(this, IDC_portprox,port);
+    OnChangeprox();               // ":8080" leaves the field empty
+  }
+}
+
 void COptionTab10::OnChangeprox() 
 {
   CString st="";
   char tempo[8192];
-  CString port="";
 
   GetDlgItemText(IDC_prox,st);
-
-  int pos=proxyPortColon(st);
-  if (pos>=0) {
-    port=st.Mid(pos+1);
-    st=st.Mid(0,pos);
-    SetDlgItemTextCP(this, IDC_prox,st);
-  }
   strcpybuff(tempo,st);
   
   int ex=0;
@@ -365,9 +375,6 @@ void COptionTab10::OnChangeprox()
     }
     m_ctl_proxtitle.RedrawWindow();
   }  
-
-  if (port.GetLength())
-    SetDlgItemTextCP(this, IDC_portprox,port);
 }
 
 void COptionTab10::OnPwdhide() 

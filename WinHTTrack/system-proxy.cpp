@@ -127,5 +127,7 @@ int proxyPortColon(const char *field) {
     if (colon != NULL && strchr(colon + 1, ':') != NULL)
       colon = NULL;                       /* a bare IPv6 address */
   }
-  return colon != NULL ? (int) (colon - field) : -1;
+  if (colon == NULL || colon[1 + strspn(colon + 1, "0123456789")] != '\0')
+    return -1;                            /* a password being typed, not a port */
+  return (int) (colon - field);
 }

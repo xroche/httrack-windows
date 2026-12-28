@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_LINE = "system proxy ok on 48 checks"
+EXPECTED_LINE = "system proxy ok on 52 checks"
 
 
 def main():
@@ -19,6 +19,9 @@ def main():
         os.path.join(ROOT, "WinHTTrack", "OptionTab10.cpp"), encoding="utf-8"
     ).read()
     page = re.sub(r"/\*.*?\*/|//[^\n]*", "", page, flags=re.S)
+    keystroke = re.search(r"void COptionTab10::OnChangeprox\(\).*?\n}", page, re.S)
+    if not keystroke or "proxyPortColon" in keystroke.group(0):
+        sys.exit("OptionTab10.cpp splits the port on every keystroke again")
     for pattern, why in (
         (
             r"if \(systemProxyHost\(data, host, sizeof\(host\)\)\)\s*"
@@ -26,8 +29,25 @@ def main():
             "no longer offers the host systemProxyHost() picked",
         ),
         (
-            r"int pos=proxyPortColon\(st\);",
-            "no longer finds the port with proxyPortColon()",
+            r"void COptionTab10::TakePortFromProxy\(\)\s*\{\s*CString st;\s*"
+            r"GetDlgItemText\(IDC_prox,st\);\s*"
+            r"const int pos=proxyPortColon\(st\);\s*if \(pos>=0\) \{\s*"
+            r"const CString port=st\.Mid\(pos\+1\);\s*"
+            r"SetDlgItemTextCP\(this, IDC_prox,st\.Left\(pos\)\);\s*"
+            r"if \(port\.GetLength\(\)\)\s*"
+            r"SetDlgItemTextCP\(this, IDC_portprox,port\);\s*"
+            r"OnChangeprox\(\);\s*\}\s*\}",
+            "no longer moves the port with proxyPortColon()",
+        ),
+        (
+            r"ON_CBN_KILLFOCUS\(IDC_prox, TakePortFromProxy\)",
+            "no longer moves the port when the proxy field loses focus",
+        ),
+        (
+            r"DoDataExchange\(CDataExchange\* pDX\)\s*\{\s*"
+            r"CPropertyPage::DoDataExchange\(pDX\);\s*"
+            r"if \(pDX->m_bSaveAndValidate\)\s*TakePortFromProxy\(\);",
+            "no longer moves the port when the page saves",
         ),
         (
             r'"ProxyEnable".*?enabled!=0\) \{\s*datasize=sizeof\(data\)-1;',
