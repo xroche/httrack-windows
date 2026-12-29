@@ -2876,55 +2876,54 @@ static int32_t HTS_BL_CALL testScreenshot(hts_browser_login_id id, const char *p
     return HTS_BL_RESULT_BUSY;
 
   const std::shared_ptr<Session> s = findSession(id);
-  ComPtr<IStream> stream;
 
   if (!s || s->state != Session::Open)
     return HTS_BL_RESULT_NO_SESSION;
   g_pumping = true;
 
   const ULONGLONG deadline = GetTickCount64() + HTS_BL_HARVEST_MAX_MS;
+  int32_t result = HTS_BL_RESULT_NO_BROWSER;
 
-  /* A session just opened has no browser yet. */
-  while (s->state == Session::Open && !s->webview && GetTickCount64() < deadline)
-    pumpOnce(50);
-  if (s->state != Session::Open || !s->webview) {
-    endPump();
-    return s->state != Session::Open ? HTS_BL_RESULT_NO_SESSION : HTS_BL_RESULT_NO_BROWSER;
-  }
-  if (FAILED(SHCreateStreamOnFileEx(wideOf(png_path).c_str(), STGM_CREATE | STGM_WRITE,
-                                    FILE_ATTRIBUTE_NORMAL, TRUE, NULL, &stream))) {
-    endPump();
-    return HTS_BL_RESULT_BAD_REQUEST;
-  }
-
-  const std::shared_ptr<Read> rd = std::make_shared<Read>();
-
-  if (FAILED(s->webview->CapturePreview(
-        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, stream.Get(),
-        Callback<ICoreWebView2CapturePreviewCompletedHandler>([rd](HRESULT shot) -> HRESULT {
-          rd->ok = SUCCEEDED(shot);
-          rd->done = true;
-          return S_OK;
-        }).Get()))) {
-    endPump();
-    return HTS_BL_RESULT_NO_BROWSER;
-  }
-
-  bool ended = false;
-
-  while (!rd->done && GetTickCount64() < deadline) {
-    pumpOnce(50);
-
-    const std::shared_ptr<Session> left = findSession(id);
-    if (!rd->done && (!left || left->state != Session::Open)) {
-      ended = true;
+  /* A session just opened has no browser yet, and one that has not painted refuses the
+     capture, so this tries again until the bound. */
+  while (GetTickCount64() < deadline) {
+    if (s->state != Session::Open) {
+      result = HTS_BL_RESULT_NO_SESSION;
       break;
     }
+    if (!s->webview) {
+      pumpOnce(50);
+      continue;
+    }
+
+    ComPtr<IStream> stream;
+
+    if (FAILED(SHCreateStreamOnFileEx(wideOf(png_path).c_str(), STGM_CREATE | STGM_WRITE,
+                                      FILE_ATTRIBUTE_NORMAL, TRUE, NULL, &stream))) {
+      result = HTS_BL_RESULT_BAD_REQUEST;
+      break;
+    }
+
+    const std::shared_ptr<Read> rd = std::make_shared<Read>();
+
+    if (SUCCEEDED(s->webview->CapturePreview(
+          COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, stream.Get(),
+          Callback<ICoreWebView2CapturePreviewCompletedHandler>([rd](HRESULT shot) -> HRESULT {
+            rd->ok = SUCCEEDED(shot);
+            rd->done = true;
+            return S_OK;
+          }).Get()))) {
+      while (!rd->done && s->state == Session::Open && GetTickCount64() < deadline)
+        pumpOnce(50);
+    }
+    if (rd->done && rd->ok) {
+      result = HTS_BL_RESULT_OK;
+      break;
+    }
+    pumpOnce(100);
   }
   endPump();
-  if (ended)
-    return HTS_BL_RESULT_NO_SESSION;
-  return rd->done && rd->ok ? HTS_BL_RESULT_OK : HTS_BL_RESULT_NO_BROWSER;
+  return result;
 }
 
 static const hts_browser_login_test_api g_testApi = {
