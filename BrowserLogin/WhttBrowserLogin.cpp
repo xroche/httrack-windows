@@ -235,6 +235,7 @@ static bool g_pumping = false;
 static bool g_quitSeen = false;
 static int g_quitCode = 0;
 static uint64_t g_nextId = 0;
+static unsigned g_memoryGen = 0; /* bumped when forget() leaves the MEMORY browser folder */
 static TestConfig g_cfg;
 
 static std::map<uint64_t, std::shared_ptr<Session> > g_sessions;
@@ -466,7 +467,10 @@ static bool resolveProfile(const char *profile, int32_t mode, std::wstring *fold
 
     if (root.empty())
       return false;
-    swprintf_s(pid, L"\\memory-%lu", (unsigned long) GetCurrentProcessId());
+    if (g_memoryGen == 0)
+      swprintf_s(pid, L"\\memory-%lu", (unsigned long) GetCurrentProcessId());
+    else
+      swprintf_s(pid, L"\\memory-%lu-%u", (unsigned long) GetCurrentProcessId(), g_memoryGen);
     *folder = root + pid;
     *memName = memoryProfileName(given.empty() ? "default" : given);
     *key = "M:" + (given.empty() ? std::string("default") : given);
@@ -2578,8 +2582,11 @@ static int32_t HTS_BL_CALL apiCookies(const char *profile, int32_t profile_mode,
       return HTS_BL_RESULT_OK;
     live = k->second->webview;
   } else {
-    if (g_forgetting.count(key) != 0 || stillDeferred(folder))
+    if (g_forgetting.count(key) != 0)
       return HTS_BL_RESULT_BUSY;
+    /* forget() already dropped that login, and only the folder is left to delete. */
+    if (stillDeferred(folder))
+      return HTS_BL_RESULT_OK;
     for (const auto &it : g_sessions) {
       if (it.second->key == key && it.second->webview)
         live = it.second->webview;
@@ -2749,6 +2756,10 @@ static int32_t HTS_BL_CALL apiForget(const char *profile, int32_t profile_mode, 
   if (!gone) {
     g_deferred[lowerKey(folder)] = folder;
     savePending();
+    /* That folder holds no login data, so the next MEMORY browser starts in a new one
+       rather than make every MEMORY profile wait for it. */
+    if (profile_mode == HTS_BL_PROFILE_MEMORY)
+      g_memoryGen++;
   }
   g_forgetting.erase(key);
   endPump();

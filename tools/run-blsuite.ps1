@@ -66,7 +66,21 @@ try {
     -RedirectStandardError (Join-Path $Work "blsuite-$leg.err")
   $null = $run.Handle  # without it, ExitCode reads empty after the wait
   $start = Get-Date
-  $done = $run.WaitForExit($TimeoutSeconds * 1000)
+  # Which browser folders stay alive, sampled while the suite runs.
+  $seen = @{}
+  $done = $false
+  while (-not $done -and ((Get-Date) - $start).TotalSeconds -lt $TimeoutSeconds) {
+    $done = $run.WaitForExit(5000)
+    $dirs = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
+      ForEach-Object { if ($_.CommandLine -match '--user-data-dir="?([^"]+?)"?( --|$)') { $Matches[1] } } |
+      Sort-Object -Unique
+    $now = [int]((Get-Date) - $start).TotalSeconds
+    $key = ($dirs -join ' | ')
+    if (-not $seen.ContainsKey('last') -or $seen['last'] -ne $key) {
+      Write-Host "[$now s] browsers: $key"
+      $seen['last'] = $key
+    }
+  }
   $elapsed = [int]((Get-Date) - $start).TotalSeconds
   if (-not $done) {
     Stop-Process -Id $run.Id -Force -ErrorAction SilentlyContinue
