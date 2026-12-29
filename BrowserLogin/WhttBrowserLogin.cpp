@@ -1358,8 +1358,11 @@ static void finishSession(const std::shared_ptr<Session> &s) {
       break;
   }
   if (s->onInfo != NULL) {
-    if (!s->userAgent.empty())
-      s->onInfo(s->ctx, "user-agent", s->userAgent.c_str());
+    /* A session that ends before its browser starts still owes the agent it was given. */
+    const std::string &agent = s->userAgent.empty() ? s->userAgentOverride : s->userAgent;
+
+    if (s->result != HTS_BL_RESULT_BROWSER_GONE || !agent.empty())
+      s->onInfo(s->ctx, "user-agent", agent.c_str());
     std::string landed = s->finalUrl.empty() ? s->lastSource : s->finalUrl;
 
     /* Before the first navigation ends the view still shows about:blank, and the spec then
@@ -1503,7 +1506,20 @@ static void setStatus(Session *s, const std::string &text) {
   if (s->status == NULL)
     return;
   SetWindowTextW(s->status, wideOf(text).c_str());
+
+  const int before = viewTop(s);
+  RECT frame;
+
   ShowWindow(s->status, text.empty() ? SW_HIDE : SW_SHOW);
+  /* The status line takes its row from the frame, not from the web view the host sized. */
+  if (s->frame != NULL && before != viewTop(s) && !IsZoomed(s->frame) && !IsIconic(s->frame)
+      && GetWindowRect(s->frame, &frame)) {
+    s->placing = true;
+    SetWindowPos(s->frame, NULL, 0, 0, frame.right - frame.left,
+                 frame.bottom - frame.top + viewTop(s) - before,
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    s->placing = false;
+  }
   layoutWindow(s);
 }
 
@@ -2325,8 +2341,12 @@ static int32_t HTS_BL_CALL apiAvailable(char *version, size_t version_size) {
     version[0] = '\0';
   if (g_cfg.forceAbsent)
     return 0;
-  /* NULL means the Evergreen runtime, wherever it sits. */
-  const HRESULT hr = GetAvailableCoreWebView2BrowserVersionString(NULL, &found);
+  /* The environment will honour this variable, so the answer must too. NULL means the
+     Evergreen runtime, wherever it sits. */
+  wchar_t folder[MAX_PATH];
+  const DWORD n = GetEnvironmentVariableW(L"WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", folder, MAX_PATH);
+  const HRESULT hr =
+    GetAvailableCoreWebView2BrowserVersionString(n > 0 && n < MAX_PATH ? folder : NULL, &found);
   if (SUCCEEDED(hr) && found != NULL
       && WideCharToMultiByte(CP_UTF8, 0, found, -1, utf8, (int) sizeof(utf8), NULL, NULL) <= 0)
     utf8[0] = '\0';
