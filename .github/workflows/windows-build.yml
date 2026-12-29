@@ -502,7 +502,7 @@ jobs:
   # Builds the DLL with its test table and drives it against the engine's login server.
   browser-login-conformance:
     runs-on: windows-2022
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       X_VCPKG_ASSET_SOURCES: 'x-script,curl.exe --location --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 3 --create-dirs --output {dst} {url}'
     steps:
@@ -551,12 +551,41 @@ jobs:
             httrack/tests/browserlogin "$env:RUNNER_TEMP/bl-shots"
           if ($LASTEXITCODE -ne 0) { throw "conformance failed with $LASTEXITCODE" }
 
+      # Master, not the pin: older suites do not compile with MSVC, and the suite is the spec.
+      - name: The engine's browser-login suite, at master
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: xroche/httrack
+          path: httrack-suite
+          sparse-checkout: |
+            src/htsbrowserlogin.h
+            tests/browserlogin
+          sparse-checkout-cone-mode: false
+
+      - name: Run the engine's suite (blsuite)
+        shell: pwsh
+        run: |
+          ./httrack-windows/tools/run-blsuite.ps1 `
+            -Dll httrack-windows/WinHTTrack/bin/x64/Release-bltest/WhttBrowserLogin.dll `
+            -Engine httrack-suite -Work "$env:RUNNER_TEMP/blsuite"
+
+      - name: Run the engine's suite with no runtime
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          ./httrack-windows/tools/run-blsuite.ps1 -AbsentLeg -TimeoutSeconds 120 `
+            -Dll httrack-windows/WinHTTrack/bin/x64/Release-bltest/WhttBrowserLogin.dll `
+            -Engine httrack-suite -Work "$env:RUNNER_TEMP/blsuite"
+
       - name: Upload the screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-login-conformance
-          path: ${{ runner.temp }}/bl-shots
+          path: |
+            ${{ runner.temp }}/bl-shots
+            ${{ runner.temp }}/blsuite/*.log
+            ${{ runner.temp }}/blsuite/*.err
           if-no-files-found: ignore
 
   build:
