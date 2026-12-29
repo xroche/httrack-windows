@@ -235,7 +235,7 @@ static bool g_pumping = false;
 static bool g_quitSeen = false;
 static int g_quitCode = 0;
 static uint64_t g_nextId = 0;
-static unsigned g_memoryGen = 0; /* bumped when forget() leaves the MEMORY browser folder */
+static unsigned g_memoryGen = 0; /* skips MEMORY browser folders still waiting for deletion */
 static TestConfig g_cfg;
 
 static std::map<uint64_t, std::shared_ptr<Session> > g_sessions;
@@ -247,6 +247,7 @@ static std::map<std::string, std::deque<std::function<void()> > > g_wipeQueue;
 static uint64_t g_nextWipe = 0;
 static std::set<std::string> g_forgetting;
 static std::map<std::wstring, std::wstring> g_deferred; /* lower-case key -> folder */
+static std::set<std::wstring> g_forgotHere; /* deferred by this process's own forget() */
 static std::map<HWND, int> g_parents;
 
 /* run(): the session it waits for, and its result once on_finished has returned. */
@@ -467,11 +468,17 @@ static bool resolveProfile(const char *profile, int32_t mode, std::wstring *fold
 
     if (root.empty())
       return false;
-    if (g_memoryGen == 0)
-      swprintf_s(pid, L"\\memory-%lu", (unsigned long) GetCurrentProcessId());
-    else
-      swprintf_s(pid, L"\\memory-%lu-%u", (unsigned long) GetCurrentProcessId(), g_memoryGen);
-    *folder = root + pid;
+    for (;;) {
+      if (g_memoryGen == 0)
+        swprintf_s(pid, L"\\memory-%lu", (unsigned long) GetCurrentProcessId());
+      else
+        swprintf_s(pid, L"\\memory-%lu-%u", (unsigned long) GetCurrentProcessId(), g_memoryGen);
+      *folder = root + pid;
+      /* That folder holds no login data, so no MEMORY profile waits for its deletion. */
+      if (g_deferred.count(lowerKey(*folder)) == 0)
+        break;
+      g_memoryGen++;
+    }
     *memName = memoryProfileName(given.empty() ? "default" : given);
     *key = "M:" + (given.empty() ? std::string("default") : given);
     return true;
@@ -828,11 +835,14 @@ static bool withEnv(const std::wstring &folder, const std::string &label, bool m
   const auto options = Make<CoreWebView2EnvironmentOptions>();
 
   if (options && !g_cfg.acceptLanguage.empty()) {
-    /* Language alone sends its base tag ("fr" for fr-FR). The variable's arguments stay. */
-    wchar_t given[4096];
-    const DWORD n =
-      GetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", given, 4096);
-    std::wstring args = n > 0 && n < 4096 ? std::wstring(given) + L" " : std::wstring();
+    /* put_Language sends only the base tag ("fr" for fr-FR), so add the full one. */
+    const wchar_t *const var = L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+    std::wstring args(GetEnvironmentVariableW(var, NULL, 0), L'\0');
+
+    if (!args.empty()) {
+      args.resize(GetEnvironmentVariableW(var, &args[0], (DWORD) args.size()));
+      args += L" ";
+    }
 
     args += L"--accept-lang=" + wideOf(g_cfg.acceptLanguage);
     options->put_Language(wideOf(g_cfg.acceptLanguage).c_str());
@@ -1377,8 +1387,7 @@ static void finishSession(const std::shared_ptr<Session> &s) {
       s->onInfo(s->ctx, "user-agent", agent.c_str());
     std::string landed = s->finalUrl.empty() ? s->lastSource : s->finalUrl;
 
-    /* about:blank is no page: the spec then wants the address the session was asked to
-       open, or "" when it had none. */
+    /* about:blank is no page, so report the requested address ("" if none). */
     if (landed.empty() || landed == "about:blank")
       landed = s->url;
     s->onInfo(s->ctx, "final-url", landed.c_str());
@@ -1519,16 +1528,18 @@ static void setStatus(Session *s, const std::string &text) {
     return;
   SetWindowTextW(s->status, wideOf(text).c_str());
 
-  const int before = viewTop(s);
+  const int topBefore = viewTop(s);
   RECT frame;
 
   ShowWindow(s->status, text.empty() ? SW_HIDE : SW_SHOW);
-  /* The status line takes its row from the frame, not from the web view the host sized. */
-  if (s->frame != NULL && before != viewTop(s) && !IsZoomed(s->frame) && !IsIconic(s->frame)
+
+  const int grow = viewTop(s) - topBefore;
+
+  /* Grow the frame by the status row, so the web view keeps the height the host gave it. */
+  if (s->frame != NULL && grow != 0 && !IsZoomed(s->frame) && !IsIconic(s->frame)
       && GetWindowRect(s->frame, &frame)) {
     s->placing = true;
-    SetWindowPos(s->frame, NULL, 0, 0, frame.right - frame.left,
-                 frame.bottom - frame.top + viewTop(s) - before,
+    SetWindowPos(s->frame, NULL, 0, 0, frame.right - frame.left, frame.bottom - frame.top + grow,
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     s->placing = false;
   }
@@ -2352,8 +2363,7 @@ static int32_t HTS_BL_CALL apiAvailable(char *version, size_t version_size) {
     version[0] = '\0';
   if (g_cfg.forceAbsent)
     return 0;
-  /* The environment will honour this variable, so the answer must too. NULL means the
-     Evergreen runtime, wherever it sits. */
+  /* The environment honours this variable, so the answer must too. */
   wchar_t folder[MAX_PATH];
   const DWORD n = GetEnvironmentVariableW(L"WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", folder, MAX_PATH);
   const HRESULT hr =
@@ -2538,6 +2548,8 @@ static void HTS_BL_CALL apiClose(hts_browser_login_id id, int32_t mode) {
 }
 
 /* What cookies() is waiting for, shared with browser callbacks that may outlive it. */
+static bool sessionsOn(const std::string &key);
+
 struct Read {
   bool done = false;
   bool ok = false;
@@ -2593,9 +2605,12 @@ static int32_t HTS_BL_CALL apiCookies(const char *profile, int32_t profile_mode,
   } else {
     if (g_forgetting.count(key) != 0)
       return HTS_BL_RESULT_BUSY;
-    /* forget() already dropped that login, and only the folder is left to delete. */
+    /* Our forget() dropped that login and only the folder is left. Another process's may not
+       have, and a session that outlived its forget() still holds one. */
     if (stillDeferred(folder))
-      return HTS_BL_RESULT_OK;
+      return g_forgotHere.count(lowerKey(folder)) != 0 && !sessionsOn(key)
+               ? HTS_BL_RESULT_OK
+               : HTS_BL_RESULT_BUSY;
     for (const auto &it : g_sessions) {
       if (it.second->key == key && it.second->webview)
         live = it.second->webview;
@@ -2765,10 +2780,7 @@ static int32_t HTS_BL_CALL apiForget(const char *profile, int32_t profile_mode, 
   if (!gone) {
     g_deferred[lowerKey(folder)] = folder;
     savePending();
-    /* That folder holds no login data, so the next MEMORY browser starts in a new one
-       rather than make every MEMORY profile wait for it. */
-    if (profile_mode == HTS_BL_PROFILE_MEMORY)
-      g_memoryGen++;
+    g_forgotHere.insert(lowerKey(folder));
   }
   g_forgetting.erase(key);
   endPump();
@@ -2884,8 +2896,7 @@ static int32_t HTS_BL_CALL testScreenshot(hts_browser_login_id id, const char *p
   const ULONGLONG deadline = GetTickCount64() + HTS_BL_HARVEST_MAX_MS;
   int32_t result = HTS_BL_RESULT_NO_BROWSER;
 
-  /* A session just opened has no browser yet, and one that has not painted refuses the
-     capture, so this tries again until the bound. */
+  /* A new session has no browser yet and an unpainted one refuses the capture, so retry. */
   while (GetTickCount64() < deadline) {
     if (s->state != Session::Open) {
       result = HTS_BL_RESULT_NO_SESSION;

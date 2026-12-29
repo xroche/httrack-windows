@@ -47,40 +47,26 @@ try {
   # Test mode pins the server's certificate rather than trusting it.
   $spki = (Get-Content $ready -Raw | ConvertFrom-Json).spki_sha256
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--ignore-certificate-errors-spki-list=$spki"
-  $home_ = Join-Path $scratch 'home'
+  $homeDir = Join-Path $scratch 'home'
   $tmp = Join-Path $scratch 'tmp'
-  $env:HOME = $home_
-  $env:USERPROFILE = $home_
-  $env:LOCALAPPDATA = Join-Path $home_ 'AppData\Local'
-  $env:APPDATA = Join-Path $home_ 'AppData\Roaming'
+  $env:HOME = $homeDir
+  $env:USERPROFILE = $homeDir
+  $env:LOCALAPPDATA = Join-Path $homeDir 'AppData\Local'
+  $env:APPDATA = Join-Path $homeDir 'AppData\Roaming'
   $env:TMP = $tmp
   $env:TEMP = $tmp
   $env:TMPDIR = $tmp
 
-  $args_ = @('--ready', "`"$ready`"", '--scratch', "`"$scratch`"", '--backend', "`"$Dll`"",
-             '--engine', 'webview2')
-  if ($AbsentLeg) { $args_ += '--absent-leg' }
+  $runArgs = @('--ready', "`"$ready`"", '--scratch', "`"$scratch`"", '--backend', "`"$Dll`"",
+               '--engine', 'webview2')
+  if ($AbsentLeg) { $runArgs += '--absent-leg' }
   $log = Join-Path $Work "blsuite-$leg.log"
-  $run = Start-Process -PassThru -NoNewWindow -FilePath $exe -ArgumentList $args_ `
+  $run = Start-Process -PassThru -NoNewWindow -FilePath $exe -ArgumentList $runArgs `
     -WorkingDirectory $scratch -RedirectStandardOutput $log `
     -RedirectStandardError (Join-Path $Work "blsuite-$leg.err")
   $null = $run.Handle  # without it, ExitCode reads empty after the wait
   $start = Get-Date
-  # Which browser folders stay alive, sampled while the suite runs.
-  $seen = @{}
-  $done = $false
-  while (-not $done -and ((Get-Date) - $start).TotalSeconds -lt $TimeoutSeconds) {
-    $done = $run.WaitForExit(5000)
-    $dirs = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
-      ForEach-Object { if ($_.CommandLine -match '--user-data-dir="?([^"]+?)"?( --|$)') { $Matches[1] } } |
-      Sort-Object -Unique
-    $now = [int]((Get-Date) - $start).TotalSeconds
-    $key = ($dirs -join ' | ')
-    if (-not $seen.ContainsKey('last') -or $seen['last'] -ne $key) {
-      Write-Host "[$now s] browsers: $key"
-      $seen['last'] = $key
-    }
-  }
+  $done = $run.WaitForExit($TimeoutSeconds * 1000)
   $elapsed = [int]((Get-Date) - $start).TotalSeconds
   if (-not $done) {
     Stop-Process -Id $run.Id -Force -ErrorAction SilentlyContinue
