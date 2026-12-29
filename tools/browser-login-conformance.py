@@ -9,6 +9,7 @@ Usage: python browser-login-conformance.py DLL SERVER_DIR SHOT_DIR
 import ctypes
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -736,6 +737,95 @@ class Driver:
         sid = sess.named("sid")
         check(sid and sid[0]["host_only"] == 1, "sid stays host-only on bl.localhost")
 
+    def landed_url(self, profile):
+        """final-url is the last address that committed, never one still loading."""
+        hits = {}
+        release = threading.Event()
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                n = hits[self.path] = hits.get(self.path, 0) + 1
+                # /home answers once, so going back to it hangs. no-store keeps it out
+                # of every cache, so going back must send a request.
+                if self.path == "/hang" or (self.path == "/home" and n > 1):
+                    release.wait(120)
+                    return
+                body = b"<html><body>landed</body></html>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        # Bound and never listening, so the port refuses and nothing else can take it.
+        refused = socket.socket()
+        refused.bind(("127.0.0.1", 0))
+        failed = "http://127.0.0.1:%d/" % refused.getsockname()[1]
+        opened = []
+
+        def harvest(sess):
+            self.api.close(sess.id, HARVEST)
+            check(self.wait_end(sess), "landed: the session ends")
+            return sess.info.get("final-url", "")
+
+        try:
+            self.configure()
+            sess = Session(base + "/hang", profile)
+            self.open(sess)
+            opened.append(sess)
+            check(pump_until(lambda: "/hang" in hits, 30), "landed: /hang requested")
+            got = harvest(sess)
+            check(
+                got == base + "/hang",
+                "landed: Done before the first page commits gives the start address"
+                " (got %r)" % got,
+            )
+
+            sess = Session(failed, profile)
+            self.open(sess)
+            opened.append(sess)
+            check(self.wait_nav(sess, failed), "landed: the refused load completes")
+            got = harvest(sess)
+            check(
+                got == failed, "landed: a refused load keeps its address (got %r)" % got
+            )
+
+            back = (
+                "if (location.pathname === '/home') location.href = '/b';"
+                " else if (location.pathname === '/b') history.back();"
+            )
+            self.configure(script=back)
+            sess = Session(base + "/home", profile)
+            self.open(sess)
+            opened.append(sess)
+            check(
+                pump_until(lambda: hits.get("/home", 0) > 1, 30),
+                "landed: going back requests /home again",
+            )
+            got = harvest(sess)
+            check(
+                got == base + "/b",
+                "landed: going back to a page still loading keeps /b (got %r)" % got,
+            )
+        finally:
+            for sess in opened:
+                if sess.result is None:
+                    self.api.close(sess.id, DISCARD)
+                    self.wait_end(sess, 30)
+            self.configure()
+            refused.close()
+            release.set()
+            srv.shutdown()
+            srv.server_close()
+
     def open_close(self, profile):
         """open() is non-blocking, screenshot pumps, close() from another thread."""
         base = self.srv["https_localhost"]
@@ -1429,6 +1519,7 @@ class Driver:
             ("user-agent", lambda: self.user_agent(os.path.join(self.tmp, "ua"))),
             ("host-only", lambda: self.host_only_domain(os.path.join(self.tmp, "bl"))),
             ("open/close", lambda: self.open_close(profile)),
+            ("landed", lambda: self.landed_url(os.path.join(self.tmp, "landed"))),
             ("busy", lambda: self.busy(profile)),
             ("parent", lambda: self.parent(profile)),
             ("clear", lambda: self.clear(profile)),
