@@ -551,12 +551,23 @@ jobs:
             httrack/tests/browserlogin "$env:RUNNER_TEMP/bl-shots"
           if ($LASTEXITCODE -ne 0) { throw "conformance failed with $LASTEXITCODE" }
 
+      # Master, not the pin: older suites do not compile with MSVC, and the suite is the spec.
+      - name: The engine's browser-login suite, at master
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: xroche/httrack
+          path: httrack-suite
+          sparse-checkout: |
+            src/htsbrowserlogin.h
+            tests/browserlogin
+          sparse-checkout-cone-mode: false
+
       - name: Run the engine's suite (blsuite)
         shell: pwsh
         run: |
           ./httrack-windows/tools/run-blsuite.ps1 `
             -Dll httrack-windows/WinHTTrack/bin/x64/Release-bltest/WhttBrowserLogin.dll `
-            -Engine httrack -Work "$env:RUNNER_TEMP/blsuite"
+            -Engine httrack-suite -Work "$env:RUNNER_TEMP/blsuite"
 
       - name: Run the engine's suite with no runtime
         if: success() || failure()
@@ -564,7 +575,7 @@ jobs:
         run: |
           ./httrack-windows/tools/run-blsuite.ps1 -AbsentLeg -TimeoutSeconds 120 `
             -Dll httrack-windows/WinHTTrack/bin/x64/Release-bltest/WhttBrowserLogin.dll `
-            -Engine httrack -Work "$env:RUNNER_TEMP/blsuite"
+            -Engine httrack-suite -Work "$env:RUNNER_TEMP/blsuite"
 
       - name: Upload the screenshots
         if: always()
