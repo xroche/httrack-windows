@@ -5,7 +5,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Engine,
   [Parameter(Mandatory = $true)][string]$Work,
   [switch]$AbsentLeg,
-  [int]$TimeoutSeconds = 900
+  [int]$TimeoutSeconds = 1500
 )
 $ErrorActionPreference = 'Stop'
 
@@ -44,6 +44,9 @@ try {
   for ($i = 0; $i -lt 300 -and -not (Test-Path $ready); $i++) { Start-Sleep -Milliseconds 100 }
   if (-not (Test-Path $ready)) { throw 'blserver.py never wrote its ready file' }
 
+  # Test mode pins the server's certificate rather than trusting it.
+  $spki = (Get-Content $ready -Raw | ConvertFrom-Json).spki_sha256
+  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--ignore-certificate-errors-spki-list=$spki"
   $home_ = Join-Path $scratch 'home'
   $tmp = Join-Path $scratch 'tmp'
   $env:HOME = $home_

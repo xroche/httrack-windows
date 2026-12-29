@@ -191,7 +191,6 @@ struct Session {
 
   std::string userAgent, finalUrl, windowSize, statusText;
   std::string lastSource; /* the page shown, for a final-url the dead browser cannot give */
-  bool navigated = false; /* has any navigation completed, even with an error page? */
   std::vector<std::string> pages;
   std::map<UINT64, std::string> opening;
   std::vector<BlCookie> cookies;
@@ -1365,9 +1364,9 @@ static void finishSession(const std::shared_ptr<Session> &s) {
       s->onInfo(s->ctx, "user-agent", agent.c_str());
     std::string landed = s->finalUrl.empty() ? s->lastSource : s->finalUrl;
 
-    /* Before the first navigation ends the view still shows about:blank, and the spec then
-       wants the address the session was asked to open. */
-    if (!s->navigated && (landed.empty() || landed == "about:blank"))
+    /* about:blank is no page: the spec then wants the address the session was asked to
+       open, or "" when it had none. */
+    if (landed.empty() || landed == "about:blank")
       landed = s->url;
     s->onInfo(s->ctx, "final-url", landed.c_str());
     if (!s->windowSize.empty())
@@ -2091,7 +2090,6 @@ static void watchBrowser(const std::shared_ptr<Session> &s) {
 
         if (!s || FAILED(args->get_NavigationId(&nav)))
           return S_OK;
-        s->navigated = true;
         args->get_IsSuccess(&success);
         args->get_WebErrorStatus(&error);
         if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&withStatus))))
