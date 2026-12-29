@@ -746,7 +746,7 @@ class Driver:
             def do_GET(self):
                 n = hits[self.path] = hits.get(self.path, 0) + 1
                 # /home answers once, so going back to it hangs. no-store keeps it out
-                # of the back-forward cache, which would restore it without a request.
+                # of every cache, so going back must send a request.
                 if self.path == "/hang" or (self.path == "/home" and n > 1):
                     release.wait(120)
                     return
@@ -765,10 +765,11 @@ class Driver:
         srv.daemon_threads = True
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         base = "http://127.0.0.1:%d" % srv.server_address[1]
+        # Bound and never listening, so the port refuses and nothing else can take it.
         refused = socket.socket()
         refused.bind(("127.0.0.1", 0))
         failed = "http://127.0.0.1:%d/" % refused.getsockname()[1]
-        refused.close()
+        opened = []
 
         def harvest(sess):
             self.api.close(sess.id, HARVEST)
@@ -779,6 +780,7 @@ class Driver:
             self.configure()
             sess = Session(base + "/hang", profile)
             self.open(sess)
+            opened.append(sess)
             check(pump_until(lambda: "/hang" in hits, 30), "landed: /hang requested")
             got = harvest(sess)
             check(
@@ -789,6 +791,7 @@ class Driver:
 
             sess = Session(failed, profile)
             self.open(sess)
+            opened.append(sess)
             check(self.wait_nav(sess, failed), "landed: the refused load completes")
             got = harvest(sess)
             check(
@@ -802,6 +805,7 @@ class Driver:
             self.configure(script=back)
             sess = Session(base + "/home", profile)
             self.open(sess)
+            opened.append(sess)
             check(
                 pump_until(lambda: hits.get("/home", 0) > 1, 30),
                 "landed: going back requests /home again",
@@ -812,7 +816,12 @@ class Driver:
                 "landed: going back to a page still loading keeps /b (got %r)" % got,
             )
         finally:
+            for sess in opened:
+                if sess.result is None:
+                    self.api.close(sess.id, DISCARD)
+                    self.wait_end(sess, 30)
             self.configure()
+            refused.close()
             release.set()
             srv.shutdown()
             srv.server_close()
