@@ -827,8 +827,17 @@ static bool withEnv(const std::wstring &folder, const std::string &label, bool m
 
   const auto options = Make<CoreWebView2EnvironmentOptions>();
 
-  if (options && !g_cfg.acceptLanguage.empty())
+  if (options && !g_cfg.acceptLanguage.empty()) {
+    /* Language alone sends its base tag ("fr" for fr-FR). The variable's arguments stay. */
+    wchar_t given[4096];
+    const DWORD n =
+      GetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", given, 4096);
+    std::wstring args = n > 0 && n < 4096 ? std::wstring(given) + L" " : std::wstring();
+
+    args += L"--accept-lang=" + wideOf(g_cfg.acceptLanguage);
     options->put_Language(wideOf(g_cfg.acceptLanguage).c_str());
+    options->put_AdditionalBrowserArguments(args.c_str());
+  }
 
   const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
     NULL, folder.c_str(), options.Get(),
@@ -2869,11 +2878,24 @@ static int32_t HTS_BL_CALL testScreenshot(hts_browser_login_id id, const char *p
   const std::shared_ptr<Session> s = findSession(id);
   ComPtr<IStream> stream;
 
-  if (!s || s->state != Session::Open || !s->webview)
+  if (!s || s->state != Session::Open)
     return HTS_BL_RESULT_NO_SESSION;
+  g_pumping = true;
+
+  const ULONGLONG deadline = GetTickCount64() + HTS_BL_HARVEST_MAX_MS;
+
+  /* A session just opened has no browser yet. */
+  while (s->state == Session::Open && !s->webview && GetTickCount64() < deadline)
+    pumpOnce(50);
+  if (s->state != Session::Open || !s->webview) {
+    endPump();
+    return s->state != Session::Open ? HTS_BL_RESULT_NO_SESSION : HTS_BL_RESULT_NO_BROWSER;
+  }
   if (FAILED(SHCreateStreamOnFileEx(wideOf(png_path).c_str(), STGM_CREATE | STGM_WRITE,
-                                    FILE_ATTRIBUTE_NORMAL, TRUE, NULL, &stream)))
+                                    FILE_ATTRIBUTE_NORMAL, TRUE, NULL, &stream))) {
+    endPump();
     return HTS_BL_RESULT_BAD_REQUEST;
+  }
 
   const std::shared_ptr<Read> rd = std::make_shared<Read>();
 
@@ -2883,11 +2905,11 @@ static int32_t HTS_BL_CALL testScreenshot(hts_browser_login_id id, const char *p
           rd->ok = SUCCEEDED(shot);
           rd->done = true;
           return S_OK;
-        }).Get())))
+        }).Get()))) {
+    endPump();
     return HTS_BL_RESULT_NO_BROWSER;
-  g_pumping = true;
+  }
 
-  const ULONGLONG deadline = GetTickCount64() + HTS_BL_HARVEST_MAX_MS;
   bool ended = false;
 
   while (!rd->done && GetTickCount64() < deadline) {
