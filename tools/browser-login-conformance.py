@@ -784,9 +784,9 @@ class Driver:
             check(pump_until(lambda: "/hang" in hits, 30), "landed: /hang requested")
             got = harvest(sess)
             check(
-                got == "about:blank",
-                "landed: Done before the first page commits gives about:blank (got %r)"
-                % got,
+                got == base + "/hang",
+                "landed: Done before the first page commits gives the start address"
+                " (got %r)" % got,
             )
 
             sess = Session(failed, profile)

@@ -1359,8 +1359,13 @@ static void finishSession(const std::shared_ptr<Session> &s) {
   if (s->onInfo != NULL) {
     if (!s->userAgent.empty())
       s->onInfo(s->ctx, "user-agent", s->userAgent.c_str());
-    if (!s->finalUrl.empty())
-      s->onInfo(s->ctx, "final-url", s->finalUrl.c_str());
+    std::string landed = s->finalUrl.empty() ? s->lastSource : s->finalUrl;
+
+    /* Before the first commit the view still shows about:blank, and the spec then wants
+       the address the session was asked to open. */
+    if (landed.empty() || landed == "about:blank")
+      landed = s->url;
+    s->onInfo(s->ctx, "final-url", landed.c_str());
     if (!s->windowSize.empty())
       s->onInfo(s->ctx, "window-size", s->windowSize.c_str());
   }
