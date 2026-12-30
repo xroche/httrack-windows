@@ -41,16 +41,36 @@ static const struct {
   {"", false},
 };
 
+/* The blank pages a popup may start on, before its first web load. */
+static const struct {
+  const char *uri;
+  bool blank;
+} blanks[] = {
+  {"", true},
+  {"about:blank", true},
+  {"about:srcdoc", false},
+  {"about:blank#x", false},
+  {"javascript:void(0)", false},
+  {"data:text/html,", false},
+  {"https://login.example/", false},
+};
+
 int main(void) {
   int fails = 0;
   const int n = (int) (sizeof(cases) / sizeof(cases[0]));
+  const int nb = (int) (sizeof(blanks) / sizeof(blanks[0]));
 
   for (int i = 0; i < n; i++)
     if (popupUrlAllowed(cases[i].uri) != cases[i].allowed) {
       printf("FAIL: %s should be %s\n", cases[i].uri, cases[i].allowed ? "allowed" : "refused");
       fails++;
     }
+  for (int i = 0; i < nb; i++)
+    if (popupBlank(blanks[i].uri) != blanks[i].blank) {
+      printf("FAIL: blank '%s' should be %s\n", blanks[i].uri, blanks[i].blank ? "blank" : "not blank");
+      fails++;
+    }
   if (fails == 0)
-    printf("popup url ok on %d checks\n", n);
+    printf("popup url ok on %d checks\n", n + nb);
   return fails != 0;
 }
