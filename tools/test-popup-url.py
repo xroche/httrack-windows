@@ -56,9 +56,15 @@ WIRING = (
     ),
     (
         "a popup shows only once a web page loaded in it",
-        r"if \(!\(success \|\| status > 0\) \|\| !popupUrlAllowed\(here\)[^{]*\{"
+        r"if \(!\(success \|\| status > 0\) \|\| p->committed != nav"
+        r" \|\| !popupUrlAllowed\(here\)[^{]*\{"
         r"\s*closePopup\(s\.get\(\), p\);\s*return S_OK;\s*\}\s*p->shown = true;"
         r"\s*ShowWindow\(p->frame, SW_SHOW\);",
+    ),
+    (
+        "a commit counts only for a navigation the popup allowed",
+        r"if \(p && SUCCEEDED\(args->get_NavigationId\(&nav\)\)"
+        r" && p->opening\.count\(nav\) != 0\)\s*p->committed = nav;",
     ),
     (
         "a popup's own window.open() goes through the same check",
@@ -80,6 +86,10 @@ def wiring_error(dll):
     for what, pattern in WIRING:
         if not re.search(pattern, dll):
             return what
+    if len(re.findall(r"ShowWindow\(p->frame, SW_SHOW", dll)) != 1 or re.search(
+        r"SWP_SHOWWINDOW|BL_POPUP_CLASS[^;]*WS_VISIBLE", dll
+    ):
+        return "nothing else shows a popup"
     if len(re.findall(r"add_NewWindowRequested\(", dll)) != 1:
         return "every window.open() goes through watchNewWindow()"
     handler = re.search(r"add_NewWindowRequested\((.*?)&token\);", dll, re.S)
@@ -124,6 +134,21 @@ def main():
             "a popup shown before its first page loads",
             r" \|\| !popupUrlAllowed\(here\)",
             "",
+        ),
+        (
+            "a popup shown when its first load put no page in it",
+            r" \|\| p->committed != nav",
+            "",
+        ),
+        (
+            "a commit recorded for a refused navigation",
+            r" && p->opening\.count\(nav\) != 0\)",
+            ")",
+        ),
+        (
+            "a popup shown as soon as it is watched",
+            r"watchPopup\(id, p\);",
+            "watchPopup(id, p), ShowWindow(p->frame, SW_SHOW);",
         ),
         (
             "a popup's own window.open() left to WebView2",

@@ -1569,9 +1569,12 @@ window.open("/nest-inner", "n2", "width=300,height=300");
 </script>""",
             "/nest-inner": "<title>Inner</title><p>inner</p>",
             "/odd-opener": """<title>Odd</title><script>
-var a = window.open("/slow", "o1", "width=420,height=360");
+window.open("/slow", "o1", "width=420,height=360");
+var a = window.open("/slow", "o3", "width=420,height=360");
 if (a) a.document.write("<title>Written</title><p>written by the opener</p>");
 window.open("/to-data", "o2", "width=420,height=360");
+var b = window.open("/no-content", "o4", "width=420,height=360");
+if (b) b.document.write("<title>Fake</title><p>written by the opener</p>");
 </script>""",
             "/slow": "<title>Slow</title><p>slow</p>",
         }
@@ -1585,6 +1588,10 @@ window.open("/to-data", "o2", "width=420,height=360");
                     self.send_response(302)
                     self.send_header("Location", "data:text/html,<title>Data</title>")
                     self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if path == "/no-content":
+                    self.send_response(204)
                     self.end_headers()
                     return
                 if path == "/slow":
@@ -1704,16 +1711,26 @@ window.open("/to-data", "o2", "width=420,height=360");
             self.configure()
             sess = Session(base + "/odd-opener", profile)
             sid, _ = self.open(sess)
-            pump_until(lambda: False, 6)
+            pump_until(lambda: False, 1.5)
+            early = self.popup_windows(visible=True)
+            check(not early, "popup: none shows while its page loads: %d" % len(early))
+            check(
+                pump_until(lambda: self.popup_windows("Slow", True), 30),
+                "popup: it shows once its page loaded",
+            )
+            pump_until(lambda: False, 2)
             titles = []
             for h in self.popup_windows(visible=True):
                 buf = ctypes.create_unicode_buffer(256)
                 user32.GetWindowTextW(h, buf, 256)
                 titles.append(buf.value)
-            check("/to-data" in srv.hits, "popup: the redirected popup was asked for")
             check(
-                all(t == "Slow" for t in titles),
-                "popup: no window shows before a web page loads in it: %r" % titles,
+                "/to-data" in srv.hits and "/no-content" in srv.hits,
+                "popup: the redirected and the empty popups were asked for",
+            )
+            check(
+                "Slow" in titles and all(t == "Slow" for t in titles),
+                "popup: no window shows other than a web page: %r" % titles,
             )
             self.api.close(sid, DISCARD)
             check(self.wait_end(sess, 30), "popup: the odd session ends")
@@ -1736,6 +1753,18 @@ window.open("/to-data", "o2", "width=420,height=360");
                 "popup: the login window owns the first popup",
             )
             check(user32.IsWindowEnabled(login), "popup: the login window stays usable")
+            if inner:
+                user32.PostMessageW(inner[0], WM_CLOSE, 0, 0)
+            check(
+                pump_until(lambda: not self.popup_windows("Inner"), 30)
+                and self.popup_windows("Outer", True),
+                "popup: closing a popup closes it alone",
+            )
+            pump_until(lambda: False, 1)
+            check(
+                sess.result is None and user32.IsWindow(login),
+                "popup: closing a popup keeps the login open",
+            )
             self.api.close(sid, HARVEST)
             check(self.wait_end(sess, 30), "popup: the nested session ends")
             check(not self.popup_windows(), "popup: Done closes the nested popups")

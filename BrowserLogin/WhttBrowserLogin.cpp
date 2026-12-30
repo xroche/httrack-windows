@@ -154,6 +154,7 @@ struct Popup {
   ComPtr<ICoreWebView2> webview;
   bool shown = false; /* its first page loaded, from an http or https address */
   std::map<UINT64, std::string> opening; /* navigation id -> the site it is loading */
+  UINT64 committed = 0; /* the last allowed navigation that put a new page in it */
 };
 
 struct Session {
@@ -2422,6 +2423,18 @@ static void watchPopup(hts_browser_login_id id, const std::shared_ptr<Popup> &p)
       })
       .Get(),
     &token);
+  p->webview->add_ContentLoading(
+    Callback<ICoreWebView2ContentLoadingEventHandler>(
+      [weak](ICoreWebView2 *, ICoreWebView2ContentLoadingEventArgs *args) -> HRESULT {
+        const std::shared_ptr<Popup> p = weak.lock();
+        UINT64 nav = 0;
+
+        if (p && SUCCEEDED(args->get_NavigationId(&nav)) && p->opening.count(nav) != 0)
+          p->committed = nav;
+        return S_OK;
+      })
+      .Get(),
+    &token);
   p->webview->add_NavigationCompleted(
     Callback<ICoreWebView2NavigationCompletedEventHandler>(
       [id, weak](ICoreWebView2 *sender, ICoreWebView2NavigationCompletedEventArgs *args)
@@ -2445,12 +2458,13 @@ static void watchPopup(hts_browser_login_id id, const std::shared_ptr<Popup> &p)
         if (p->shown)
           return S_OK;
 
-        /* Until a web page loads, the window holds the opener's blank document. */
+        /* Until a web page loads, the window holds the opener's blank document, so a
+           navigation that ends without a new page (204, download) shows nothing. */
         const std::string here =
           SUCCEEDED(sender->get_Source(&source)) ? takeString(source) : std::string();
 
-        if (!(success || status > 0) || !popupUrlAllowed(here) || p->frame == NULL
-            || s->state != Session::Open) {
+        if (!(success || status > 0) || p->committed != nav || !popupUrlAllowed(here)
+            || p->frame == NULL || s->state != Session::Open) {
           closePopup(s.get(), p);
           return S_OK;
         }
