@@ -47,13 +47,22 @@ def build_and_run(tmp, header_text):
 WIRING = (
     (
         "the NewWindowRequested handler refuses what popupUrlAllowed() refuses",
-        r"if \(!s \|\| s->state != Session::Open \|\| !got \|\| !popupUrlAllowed\(target\)\)"
+        r"if \(!s \|\| s->state != Session::Open \|\| !popupUrlAllowed\(target\)\)"
         r"\s*args->put_Handled\(TRUE\);\s*else\s*openPopup\(",
     ),
     (
         "a popup's own navigations are cancelled unless popupUrlAllowed()",
-        r"if \(!popupUrlAllowed\(target\)\) \{\s*p->opening\.erase\(nav\);"
-        r"\s*args->put_Cancel\(TRUE\);",
+        r"if \(!popupUrlAllowed\(target\)\) \{\s*args->put_Cancel\(TRUE\);",
+    ),
+    (
+        "a popup shows only once a web page loaded in it",
+        r"if \(!\(success \|\| status > 0\) \|\| !popupUrlAllowed\(here\)[^{]*\{"
+        r"\s*closePopup\(s\.get\(\), p\);\s*return S_OK;\s*\}\s*p->shown = true;"
+        r"\s*ShowWindow\(p->frame, SW_SHOW\);",
+    ),
+    (
+        "a popup's own window.open() goes through the same check",
+        r"watchNewWindow\(id, p->webview\.Get\(\), p->frame\);\s*\}",
     ),
     (
         "a popup is watched before it loads its first address",
@@ -67,7 +76,7 @@ def strip_comments(text):
 
 
 def wiring_error(dll):
-    """The first wiring check DLL fails, or None."""
+    """Returns the first wiring check DLL fails, or None."""
     for what, pattern in WIRING:
         if not re.search(pattern, dll):
             return what
@@ -103,13 +112,28 @@ def main():
         ),
         (
             "every popup address opened",
-            r"\|\| !got \|\| !popupUrlAllowed\(target\)\)",
-            "|| !got)",
+            r"\|\| s->state != Session::Open \|\| !popupUrlAllowed\(target\)\)",
+            "|| s->state != Session::Open)",
         ),
         (
             "the opener navigating to the popup's address",
             r"openPopup\(s, sender, args, owner\);",
-            'sender->Navigate(L"x");',
+            'openPopup(s, sender, args, owner), sender->Navigate(L"x");',
+        ),
+        (
+            "a popup shown before its first page loads",
+            r" \|\| !popupUrlAllowed\(here\)",
+            "",
+        ),
+        (
+            "a popup's own window.open() left to WebView2",
+            r"\n\s*watchNewWindow\(id, p->webview\.Get\(\), p->frame\);",
+            "",
+        ),
+        (
+            "a second window.open() handler",
+            r"(\n\s*watchNewWindow\(id, p->webview\.Get\(\), p->frame\);)",
+            r"\n  p->webview->add_NewWindowRequested(NULL, &token);\1",
         ),
     )
     for name, pattern, repl in wiring_mutants:

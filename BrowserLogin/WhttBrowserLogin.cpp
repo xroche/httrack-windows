@@ -149,10 +149,11 @@ struct WipeView {
 struct Popup {
   hts_browser_login_id session = 0;
   HWND frame = NULL;
-  HWND opener = NULL; /* the window that owns it: the login window or another popup */
+  HWND owner = NULL; /* the login window or another popup */
   ComPtr<ICoreWebView2Controller> controller;
   ComPtr<ICoreWebView2> webview;
-  std::map<UINT64, std::string> opening;
+  bool shown = false; /* its first page loaded, from an http or https address */
+  std::map<UINT64, std::string> opening; /* navigation id -> the site it is loading */
 };
 
 struct Session {
@@ -345,7 +346,7 @@ static std::shared_ptr<Session> findSession(hts_browser_login_id id) {
 static void closePopup(Session *s, std::shared_ptr<Popup> p) {
   /* A popup's own popups are newer, so they sit after it. */
   for (size_t i = s->popups.size(); i-- > 0;) {
-    if (i < s->popups.size() && p->frame != NULL && s->popups[i]->opener == p->frame)
+    if (s->popups[i]->owner == p->frame)
       closePopup(s, s->popups[i]);
   }
 
@@ -1620,10 +1621,14 @@ static bool startWipe(const std::string &key, uint64_t token, const std::shared_
     return false;
 
   /* A live popup could set a cookie again after the wipe. */
+  std::vector<std::shared_ptr<Session> > onKey;
+
   for (const auto &it : g_sessions) {
     if (it.second->key == key)
-      closeAllPopups(it.second.get());
+      onKey.push_back(it.second);
   }
+  for (size_t i = 0; i < onKey.size(); i++)
+    closeAllPopups(onKey[i].get());
 
   const std::shared_ptr<WipeView> view = std::make_shared<WipeView>();
   /* The profile is kept until the wipe completes, even if its session ends first. */
@@ -1891,7 +1896,7 @@ static LRESULT CALLBACK popupProc(HWND window, UINT message, WPARAM wparam, LPAR
       p->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
     return 0;
   case WM_CLOSE:
-    /* Closes this popup only: the login goes on. */
+    /* Closes this popup but not the login. */
     if (p != NULL) {
       const std::shared_ptr<Session> s = findSession(p->session);
 
@@ -2385,8 +2390,7 @@ static bool createController(const std::shared_ptr<Session> &s,
 /* Popups                                                       */
 /* ------------------------------------------------------------ */
 
-/* A popup loads only http and https pages. Its sites count like the login window's, and
-   nothing else it does reaches the host. */
+/* A popup loads only http and https pages, and only its sites reach the host. */
 static void watchPopup(hts_browser_login_id id, const std::shared_ptr<Popup> &p) {
   const std::weak_ptr<Popup> weak = p;
   EventRegistrationToken token;
@@ -2410,7 +2414,6 @@ static void watchPopup(hts_browser_login_id id, const std::shared_ptr<Popup> &p)
         const std::string target = SUCCEEDED(args->get_Uri(&uri)) ? takeString(uri) : std::string();
 
         if (!popupUrlAllowed(target)) {
-          p->opening.erase(nav);
           args->put_Cancel(TRUE);
           return S_OK;
         }
@@ -2421,13 +2424,15 @@ static void watchPopup(hts_browser_login_id id, const std::shared_ptr<Popup> &p)
     &token);
   p->webview->add_NavigationCompleted(
     Callback<ICoreWebView2NavigationCompletedEventHandler>(
-      [id, weak](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *args) -> HRESULT {
+      [id, weak](ICoreWebView2 *sender, ICoreWebView2NavigationCompletedEventArgs *args)
+        -> HRESULT {
         const std::shared_ptr<Session> s = findSession(id);
         const std::shared_ptr<Popup> p = weak.lock();
         ComPtr<ICoreWebView2NavigationCompletedEventArgs2> withStatus;
         UINT64 nav = 0;
         BOOL success = FALSE;
         int status = 0;
+        LPWSTR source = NULL;
 
         if (!s || !p || FAILED(args->get_NavigationId(&nav)))
           return S_OK;
@@ -2437,6 +2442,21 @@ static void watchPopup(hts_browser_login_id id, const std::shared_ptr<Popup> &p)
         if (success || status > 0)
           keepSite(s.get(), p->opening[nav]);
         p->opening.erase(nav);
+        if (p->shown)
+          return S_OK;
+
+        /* Until a web page loads, the window holds the opener's blank document. */
+        const std::string here =
+          SUCCEEDED(sender->get_Source(&source)) ? takeString(source) : std::string();
+
+        if (!(success || status > 0) || !popupUrlAllowed(here) || p->frame == NULL
+            || s->state != Session::Open) {
+          closePopup(s.get(), p);
+          return S_OK;
+        }
+        p->shown = true;
+        ShowWindow(p->frame, SW_SHOW);
+        p->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
         return S_OK;
       })
       .Get(),
@@ -2470,7 +2490,8 @@ static void watchPopup(hts_browser_login_id id, const std::shared_ptr<Popup> &p)
   watchNewWindow(id, p->webview.Get(), p->frame);
 }
 
-/* The popup's browser started: it becomes the window the page asked for. False refuses it. */
+/* Gives the started browser to the page as its new window, shown once its first page
+   loads. False refuses it. */
 static bool onPopupController(hts_browser_login_id id, const std::weak_ptr<Popup> &weak,
                               HRESULT made, ICoreWebView2Controller *controller,
                               ICoreWebView2NewWindowRequestedEventArgs *args) {
@@ -2478,7 +2499,8 @@ static bool onPopupController(hts_browser_login_id id, const std::weak_ptr<Popup
   const std::shared_ptr<Popup> p = weak.lock();
   ComPtr<ICoreWebView2> webview;
 
-  if (!s || !p || s->state != Session::Open || p->frame == NULL || FAILED(made)
+  if (!s || !p || s->state != Session::Open || p->frame == NULL
+      || std::find(s->popups.begin(), s->popups.end(), p) == s->popups.end() || FAILED(made)
       || controller == NULL || FAILED(controller->get_CoreWebView2(&webview)) || !webview) {
     if (controller != NULL)
       controller->Close();
@@ -2507,8 +2529,6 @@ static bool onPopupController(hts_browser_login_id id, const std::weak_ptr<Popup
   if (GetClientRect(p->frame, &rc))
     controller->put_Bounds(rc);
   controller->put_IsVisible(TRUE);
-  ShowWindow(p->frame, SW_SHOW);
-  controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
   return true;
 }
 
@@ -2523,7 +2543,7 @@ static void openPopup(const std::shared_ptr<Session> &s, ICoreWebView2 *sender,
   UINT32 askedW = 0, askedH = 0;
   int width = 500, height = 600;
 
-  if (!IsWindow(owner) || FAILED(sender->QueryInterface(IID_PPV_ARGS(&sender2)))
+  if (FAILED(sender->QueryInterface(IID_PPV_ARGS(&sender2)))
       || FAILED(sender2->get_Environment(&environment)) || !environment) {
     args->put_Handled(TRUE);
     return;
@@ -2531,26 +2551,30 @@ static void openPopup(const std::shared_ptr<Session> &s, ICoreWebView2 *sender,
   if (SUCCEEDED(args->get_WindowFeatures(&features)) && features
       && SUCCEEDED(features->get_HasSize(&hasSize)) && hasSize
       && SUCCEEDED(features->get_Width(&askedW)) && SUCCEEDED(features->get_Height(&askedH))) {
-    /* Within reason: the work area clamps it again below. */
-    width = (int) (askedW < 100 ? 100 : askedW > 4096 ? 4096 : askedW);
-    height = (int) (askedH < 100 ? 100 : askedH > 4096 ? 4096 : askedH);
+    /* The ceiling keeps MulDiv in range, and the work area clamps the size again below. */
+    width = (int) (askedW < 100 ? 100 : askedW > 8192 ? 8192 : askedW);
+    height = (int) (askedH < 100 ? 100 : askedH > 8192 ? 8192 : askedH);
   }
 
   const std::shared_ptr<Popup> p = std::make_shared<Popup>();
+  RECT outer, inner, work;
 
   p->session = s->id;
-  p->opener = owner;
-  p->frame = CreateWindowExW(0, BL_POPUP_CLASS, L"", WS_OVERLAPPEDWINDOW, 0, 0, 640, 480, owner,
-                             NULL, BL_INSTANCE, p.get());
+  p->owner = owner;
+  /* Made on the owner's monitor, so placing it never changes its DPI. */
+  if (!GetWindowRect(owner, &outer))
+    outer.left = outer.top = 0;
+  p->frame = CreateWindowExW(0, BL_POPUP_CLASS, L"", WS_OVERLAPPEDWINDOW, outer.left, outer.top,
+                             640, 480, owner, NULL, BL_INSTANCE, p.get());
   if (p->frame == NULL) {
     args->put_Handled(TRUE);
     return;
   }
 
-  RECT outer, inner, work;
   const int dpi = windowDpi(owner);
   int x, y;
 
+  /* From here width and height are the outer window size, in device pixels. */
   if (GetWindowRect(p->frame, &outer) && GetClientRect(p->frame, &inner)) {
     width = MulDiv(width, dpi, 96) + (outer.right - outer.left) - inner.right;
     height = MulDiv(height, dpi, 96) + (outer.bottom - outer.top) - inner.bottom;
@@ -2598,10 +2622,10 @@ static void watchNewWindow(hts_browser_login_id id, ICoreWebView2 *webview, HWND
       [id, owner](ICoreWebView2 *sender, ICoreWebView2NewWindowRequestedEventArgs *args) -> HRESULT {
         const std::shared_ptr<Session> s = findSession(id);
         LPWSTR uri = NULL;
-        const bool got = SUCCEEDED(args->get_Uri(&uri)) && uri != NULL;
-        const std::string target = takeString(uri);
+        const std::string target =
+          SUCCEEDED(args->get_Uri(&uri)) ? takeString(uri) : std::string();
 
-        if (!s || s->state != Session::Open || !got || !popupUrlAllowed(target))
+        if (!s || s->state != Session::Open || !popupUrlAllowed(target))
           args->put_Handled(TRUE);
         else
           openPopup(s, sender, args, owner);
