@@ -1540,6 +1540,18 @@ var q = window.open("about:blank", "p2b", "width=420,height=360");
 var d = window.open("data:text/html,<title>D</title>", "p2d");
 location.href = "/done/" + (p && q ? (d ? "data-opened" : "blank-opened") : "blank-refused");
 </script>""",
+            "/await-opener": """<title>Await</title><script>
+var p;
+(async function () {{
+  await new Promise(function (r) {{ setTimeout(r, 300); }});
+  p = window.open("{other}/popup", "p7", "width=420,height=360");
+  if (!p) location.href = "/done/refused";
+}})();
+window.addEventListener("message", function (e) {{
+  if (e.data !== "from-popup") return;
+  setTimeout(function () {{ location.href = "/done/" + (p.closed ? "closed" : "open"); }}, 1000);
+}});
+</script>""",
             "/blank-signin": """<title>Blank signin</title><script>
 var p = window.open("about:blank", "p6", "width=420,height=360");
 setTimeout(function () {{ p.location.href = "{other}/popup"; }}, 300);
@@ -1708,6 +1720,13 @@ if (c) c.document.write("<title>Blank written</title><p>written by the opener</p
             check(
                 sess.info.get("final-url") == base + "/done/blank-opened",
                 "popup: a blank window.open() opens, a data: one does not: %r"
+                % sess.info.get("final-url"),
+            )
+
+            sess, base = self.run_until_done(srv, "/await-opener", profile)
+            check(
+                sess.info.get("final-url") == base + "/done/closed",
+                "popup: window.open() after an await, with no click, works: %r"
                 % sess.info.get("final-url"),
             )
 
