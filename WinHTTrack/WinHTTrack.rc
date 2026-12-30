@@ -178,7 +178,7 @@ BEGIN
     EDITTEXT        IDC_filelist,165,153,120,12,ES_AUTOHSCROLL
     PUSHBUTTON      "..",IDC_br,287,153,10,12
     LTEXT           "Preferences and mirror options:",IDC_STATIC_filters2,16,175,140,9
-    PUSHBUTTON      "Set options...",ID_setopt,175,175,122,14,0,WS_EX_CLIENTEDGE
+    PUSHBUTTON      "Modify options...",ID_setopt,175,175,122,14,0,WS_EX_CLIENTEDGE
 END
 
 IDD_Debut DIALOGEX 0, 0, 256, 205
@@ -186,7 +186,7 @@ STYLE DS_SETFONT | WS_CHILD
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
 BEGIN
     GROUPBOX        "",IDC_STATIC_connect,7,6,242,158
-    CONTROL         "Please adjust connection parameters if necessary,\nthen press FINISH to launch the mirroring operation.",IDC_select_start,
+    CONTROL         "Adjust connection parameters if necessary,\nthen click Finish to launch the mirroring operation.",IDC_select_start,
                     "Button",BS_AUTORADIOBUTTON | BS_MULTILINE | WS_GROUP | WS_TABSTOP,12,16,233,23
     GROUPBOX        "Remote connect",IDC_STATIC_ras,20,42,225,70
     LTEXT           "Connect to this provider",IDC_cnx,25,51,215,8,WS_DISABLED
@@ -312,7 +312,7 @@ END
 
 IDD_wizard_lnk DIALOG  0, 0, 320, 178
 STYLE DS_SETFONT | WS_CAPTION | WS_SYSMENU
-CAPTION "Link detected.."
+CAPTION "Link detected"
 FONT 8, "MS Shell Dlg"
 BEGIN
     EDITTEXT        IDC_URL,7,7,306,32,ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL | NOT WS_TABSTOP
@@ -357,7 +357,7 @@ END
 
 IDD_AddFilter DIALOG  0, 0, 230, 150
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "Add Scan Rule"
+CAPTION "Add scan rule"
 FONT 8, "MS Shell Dlg"
 BEGIN
     COMBOBOX        IDC_AFtype,85,33,138,64,CBS_DROPDOWNLIST | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
@@ -397,7 +397,7 @@ STYLE DS_SETFONT | WS_CHILD
 FONT 8, "MS Shell Dlg"
 BEGIN
     PUSHBUTTON      "View log file",IDlog,7,144,90,14
-    PUSHBUTTON      "Browse Mirrored Website",IDbrowse,7,165,90,14
+    PUSHBUTTON      "Browse mirrored website",IDbrowse,7,165,90,14
     LTEXT           "",IDC_infoend,7,7,307,130
 END
 
@@ -511,7 +511,7 @@ FONT 8, "MS Shell Dlg"
 BEGIN
     LTEXT           "These options should be modified only exceptionally",IDC_STATIC_warning,16,8,247,8
     CONTROL         "Use a cache for updates",IDC_Cache,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,21,242,9
-    LTEXT           "Primary Scan Rule (scan mode)",IDC_STATIC_primf,16,42,129,8
+    LTEXT           "Primary scan rule (scan mode)",IDC_STATIC_primf,16,42,129,8
     COMBOBOX        IDC_filter,16,50,139,56,CBS_DROPDOWNLIST | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Travel mode",IDC_STATIC_travel,16,67,129,8
     LTEXT           "Global travel mode",IDC_STATIC_travel2,165,67,150,8
@@ -538,16 +538,16 @@ BEGIN
     LTEXT           "TimeOut (s)",IDC_STATIC_timeout,16,49,104,8
     COMBOBOX        IDC_timeout,130,49,32,54,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
     LTEXT           "s",IDC_STATIC,170,49,8,8
-    CONTROL         "Remove host if timeout",IDC_remt,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,130,64,183,9
+    CONTROL         "Abandon host if it times out",IDC_remt,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,130,64,183,9
     LTEXT           "Retries",IDC_STATIC_retr,16,80,104,8
     COMBOBOX        IDC_retry,130,80,32,54,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Min Transfer Rate (B/s)",IDC_STATIC_mintr,16,95,104,8
+    LTEXT           "Minimum transfer rate (B/s)",IDC_STATIC_mintr,16,95,104,8
     EDITTEXT        IDC_rate,130,95,32,12,ES_AUTOHSCROLL | ES_NUMBER
     LTEXT           "B/s",IDC_STATIC,170,95,17,8
     CONTROL         "Remove host if low",IDC_rems,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,130,109,183,10
     LTEXT           "Pause between files (s):",IDC_STATIC_pausefiles,16,124,110,8
     EDITTEXT        IDC_pausefiles,130,122,45,12,ES_AUTOHSCROLL
-    LTEXT           "Max Retry-After(s)",IDC_STATIC_maxretryafter,16,139,110,8
+    LTEXT           "Maximum Retry-After (s)",IDC_STATIC_maxretryafter,16,139,110,8
     EDITTEXT        IDC_maxretryafter,130,137,45,12,ES_AUTOHSCROLL | ES_NUMBER
 END
 
@@ -560,25 +560,25 @@ BEGIN
     COMBOBOX        IDC_depth,151,15,59,56,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Maximum external depth:",IDC_infodepth2,16,30,129,11
     COMBOBOX        IDC_depth2,151,30,59,56,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Max size of any HTML file (B)",IDC_STATIC_autre,16,45,129,8
+    LTEXT           "Maximum size of any HTML file (B)",IDC_STATIC_autre,16,45,129,8
     EDITTEXT        IDC_maxhtml,151,45,59,12,ES_AUTOHSCROLL | ES_NUMBER
     LTEXT           "B",IDC_STATIC,217,45,29,8
-    LTEXT           "Max size of any non-HTML file",IDC_STATIC_autre2,16,60,129,8
+    LTEXT           "Maximum size of any non-HTML file",IDC_STATIC_autre2,16,60,129,8
     EDITTEXT        IDC_othermax,151,60,59,12,ES_AUTOHSCROLL | ES_NUMBER
     LTEXT           "B",IDC_STATIC,217,60,29,8
     LTEXT           "Site size limit (B)",IDC_STATIC_sitesize,16,75,129,8,0,WS_EX_TRANSPARENT
     EDITTEXT        IDC_sizemax,151,75,59,12,ES_AUTOHSCROLL | ES_NUMBER
     LTEXT           "B",IDC_STATIC,217,75,29,8
-    LTEXT           "Pause after downloading..",IDC_STATIC_pausebytes,16,90,126,8,0,WS_EX_TRANSPARENT
+    LTEXT           "Pause after downloading",IDC_STATIC_pausebytes,16,90,126,8,0,WS_EX_TRANSPARENT
     EDITTEXT        IDC_pausebytes,151,90,59,12,ES_AUTOHSCROLL | ES_NUMBER
     LTEXT           "B",IDC_STATIC,217,90,29,8
-    LTEXT           "Max time overall (s)",IDC_STATIC_tempmax,16,115,129,8
+    LTEXT           "Maximum time overall (s)",IDC_STATIC_tempmax,16,115,129,8
     COMBOBOX        IDC_maxtime,151,115,59,54,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
     LTEXT           "s",IDC_STATIC,217,115,29,8
     LTEXT           "Max transfer rate (B/s)",IDC_STATIC_ratemax,16,130,129,8
     COMBOBOX        IDC_maxrate,151,130,59,54,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
     LTEXT           "B/s",IDC_STATIC,217,130,29,8
-    LTEXT           "Max connections / seconds",IDC_STATIC_maxconn,16,155,129,8
+    LTEXT           "Maximum connections per second",IDC_STATIC_maxconn,16,155,129,8
     COMBOBOX        IDC_maxconn,151,155,59,54,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
     LTEXT           "cnx/s",IDC_STATIC,217,155,29,8
     LTEXT           "Maximum number of links",IDC_STATIC_maxlinks,16,180,129,8
@@ -595,7 +595,7 @@ BEGIN
     LTEXT           "HTML footer",IDC_STATIC_footer,16,35,94,8
     COMBOBOX        IDC_footer,115,35,180,89,CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Language",IDC_STATIC_accept_language,16,54,94,8
-    LTEXT           "Additional HTTP Headers",IDC_STATIC_other_headers,16,72,94,8
+    LTEXT           "Additional HTTP headers",IDC_STATIC_other_headers,16,72,94,8
     EDITTEXT        IDC_other_headers,115,72,180,36,ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_HSCROLL
     LTEXT           "Default referer URL",IDC_STATIC_default_referer,16,108,94,8
     EDITTEXT        IDC_default_referer,115,108,180,12,ES_AUTOHSCROLL
@@ -610,7 +610,7 @@ FONT 8, "MS Shell Dlg"
 BEGIN
     CONTROL         "Attempt to detect all links (even in unknown tags/javascript code)",IDC_parseall,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,16,309,10
-    CONTROL         "Get non-HTML files related to a link, eg external .ZIP or pictures",IDC_link,
+    CONTROL         "Get non-HTML files related to a link, e.g. external .ZIP or pictures",IDC_link,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,32,309,10
     CONTROL         "Test validity of all links (even external ones)",IDC_testall,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,64,309,10
@@ -625,11 +625,11 @@ STYLE DS_SETFONT | WS_CHILD | WS_DISABLED | WS_CAPTION | WS_SYSMENU
 CAPTION "Build"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    LTEXT           "Local Structure Type (how links are saved)",IDC_STATIC_buildopt,16,16,243,8
+    LTEXT           "Local structure type (how links are saved)",IDC_STATIC_buildopt,16,16,243,8
     COMBOBOX        IDC_build,16,24,264,96,CBS_DROPDOWNLIST | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
     PUSHBUTTON      "Options",IDC_buildopt,202,45,78,10
     CONTROL         "DOS Names (8+3)",IDC_dos,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,60,112,9
-    CONTROL         "ISO9660 Names",IDC_iso9660,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,136,60,112,9
+    CONTROL         "ISO 9660 names",IDC_iso9660,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,136,60,112,9
     CONTROL         "No error pages",IDC_errpage,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,74,269,9
     CONTROL         "No external pages",IDC_external,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,88,269,9
     CONTROL         "Hide passwords",IDC_hidepwd,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,102,269,9
@@ -652,7 +652,7 @@ BEGIN
     EDITTEXT        IDC_URL2,104,80,205,65,ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_HSCROLL
     PUSHBUTTON      "Exclude link(s)..",IDC_ADD1,16,111,79,14
     PUSHBUTTON      "Include link(s)..",IDC_ADD2,16,131,79,14
-    LTEXT           "Tip: To have ALL GIF files included, use something like +www.someweb.com/*.gif. \n(+*.gif / -*.gif will include/exclude ALL GIFs from ALL sites)",IDC_STATIC_tip,16,150,289,36
+    LTEXT           "Tip: To include all GIF files of one site, use something like +www.someweb.com/*.gif. \n(+*.gif / -*.gif will include/exclude all GIF files from all sites)",IDC_STATIC_tip,16,150,289,36
 END
 
 IDD_OPTION8 DIALOGEX 0, 0, 272, 198
@@ -663,7 +663,7 @@ BEGIN
     CONTROL         "Accept cookies",IDC_cookies,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,16,244,9
     LTEXT           "Check document type",IDC_STATIC_checktype,16,32,117,8
     COMBOBOX        IDC_checktype,144,32,116,56,CBS_DROPDOWNLIST | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
-    CONTROL         "Parse java files",IDC_parsejava,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,48,235,9
+    CONTROL         "Parse Java files",IDC_parsejava,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,48,235,9
     LTEXT           "Spider:",IDC_STATIC_spider,16,64,106,8
     COMBOBOX        IDC_robots,144,64,116,56,CBS_DROPDOWNLIST | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
     CONTROL         "Update hack (limit re-transfers)",IDC_updhack,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,80,237,9
@@ -685,7 +685,7 @@ STYLE DS_SETFONT | WS_CHILD | WS_DISABLED | WS_CAPTION | WS_SYSMENU
 CAPTION "Log, Index, Cache"
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
 BEGIN
-    CONTROL         "Store ALL files in cache",IDC_Cache2,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,6,305,9
+    CONTROL         "Store all files in cache",IDC_Cache2,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,6,305,9
     CONTROL         "Do not re-download locally erased files",IDC_norecatch,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,20,304,9
     CONTROL         "Write WARC archive",IDC_warc,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,34,305,9
@@ -693,7 +693,7 @@ BEGIN
     CONTROL         "Package the archive as WACZ",IDC_wacz,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,180,48,141,9
     LTEXT           "WARC segment size limit:",IDC_STATIC_warcmaxsize,32,64,140,8
     EDITTEXT        IDC_warcmaxsize,175,62,64,12,ES_AUTOHSCROLL | ES_NUMBER
-    CONTROL         "Create Log files",IDC_logf,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,78,159,9
+    CONTROL         "Create log files",IDC_logf,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,78,159,9
     COMBOBOX        IDC_logtype,175,77,105,56,CBS_DROPDOWNLIST | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
     CONTROL         "Make an index",IDC_index,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,92,304,9
     CONTROL         "Make a word database",IDC_index2,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,106,304,9
@@ -716,7 +716,7 @@ BEGIN
     CTEXT           ":",IDC_STATIC,215,16,10,11
     EDITTEXT        IDC_portprox,225,16,25,12,ES_AUTOHSCROLL | ES_NUMBER
     PUSHBUTTON      "Configure",IDC_proxyconfigure,256,16,49,11
-    CONTROL         "Use proxy for ftp transfers",IDC_ftpprox,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,35,157,10
+    CONTROL         "Use proxy for FTP transfers",IDC_ftpprox,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,35,157,10
     CONTROL         "Hide password",IDC_PWDHIDE,"Button",BS_AUTOCHECKBOX | BS_LEFTTEXT | BS_RIGHT | WS_TABSTOP,177,35,128,10
 END
 
@@ -727,7 +727,7 @@ FONT 8, "MS Shell Dlg"
 BEGIN
     DEFPUSHBUTTON   "CLOSE",IDOK,290,240,50,14
     COMBOBOX        IDC_backlist,7,7,333,85,CBS_DROPDOWNLIST | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
-    CONTROL         "Freeze Window",IDC_Freeze,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,20,138,10
+    CONTROL         "Freeze window",IDC_Freeze,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,20,138,10
     LTEXT           "",IDC_InfoUrl,7,35,333,40
     EDITTEXT        IDC_MoreInfoUrl,7,90,333,148,ES_MULTILINE | ES_AUTOHSCROLL | ES_READONLY | WS_VSCROLL | WS_HSCROLL
     CONTROL         "Progress1",IDC_slider,"msctls_progress32",PBS_SMOOTH | WS_BORDER,7,243,138,11
@@ -786,7 +786,7 @@ IDD_FirstInfo DIALOG  0, 0, 348, 130
 STYLE DS_SETFONT | WS_CHILD
 FONT 8, "MS Shell Dlg"
 BEGIN
-    LTEXT           "Welcome to WinHTTrack Website Copier!\n\nPlease click on the NEXT button to\n\n- start a new project\n- or resume a partial download",IDC_STATIC_welcome,7,7,153,116
+    LTEXT           "Welcome to WinHTTrack Website Copier!\n\nClick Next to\n\n- start a new project\n- or resume a partial download",IDC_STATIC_welcome,7,7,153,116
     ICON            IDI_SPLASH,IDC_SPLASH,161,7,20,20,SS_CENTERIMAGE | SS_REALSIZEIMAGE
 END
 
