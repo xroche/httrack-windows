@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Build and run tools/popup-url-test.cpp, check that the WebView2 popup handler
-calls the predicate it tests, and prove the cases fail when either check is dropped."""
+"""Build and run tools/popup-url-test.cpp, check that the WebView2 popup code
+calls the predicate it tests, and prove both checks fail when the code is broken."""
 import os
 import re
 import shutil
@@ -43,28 +43,82 @@ def build_and_run(tmp, header_text):
     return subprocess.run([exe], stdout=subprocess.PIPE, text=True)
 
 
-def main():
-    dll = open(
-        os.path.join(ROOT, "BrowserLogin", "WhttBrowserLogin.cpp"), encoding="utf-8"
-    ).read()
-    dll = re.sub(r"/\*.*?\*/|//[^\n]*", "", dll, flags=re.S)
+# Each check the popup wiring must pass: (what it guards, regex on the comment-free DLL).
+WIRING = (
+    (
+        "the NewWindowRequested handler refuses what popupUrlAllowed() refuses",
+        r"if \(!s \|\| s->state != Session::Open \|\| !got \|\| !popupUrlAllowed\(target\)\)"
+        r"\s*args->put_Handled\(TRUE\);\s*else\s*openPopup\(",
+    ),
+    (
+        "a popup's own navigations are cancelled unless popupUrlAllowed()",
+        r"if \(!popupUrlAllowed\(target\)\) \{\s*p->opening\.erase\(nav\);"
+        r"\s*args->put_Cancel\(TRUE\);",
+    ),
+    (
+        "a popup is watched before it loads its first address",
+        r"watchPopup\(id, p\);\s*if \(FAILED\(args->put_NewWindow\(",
+    ),
+)
+
+
+def strip_comments(text):
+    return re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
+
+
+def wiring_error(dll):
+    """The first wiring check DLL fails, or None."""
+    for what, pattern in WIRING:
+        if not re.search(pattern, dll):
+            return what
+    if len(re.findall(r"add_NewWindowRequested\(", dll)) != 1:
+        return "every window.open() goes through watchNewWindow()"
     handler = re.search(r"add_NewWindowRequested\((.*?)&token\);", dll, re.S)
-    if handler is None or not re.search(
-        r"args->put_Handled\(TRUE\);\s*"
-        r"if \(SUCCEEDED\(args->get_Uri\(&uri\)\) && uri != NULL"
-        r" && popupUrlAllowed\(utf8Of\(uri\)\)\)"
-        r"\s*sender->Navigate\(uri\);",
-        handler.group(1),
-    ):
-        sys.exit(
-            "the NewWindowRequested handler no longer checks popupUrlAllowed()"
-            " before Navigate()"
-        )
-    if len(re.findall(r"->Navigate\(", handler.group(1))) != 1:
-        sys.exit(
-            "the NewWindowRequested handler navigates on a path"
-            " popupUrlAllowed() does not guard"
-        )
+    if handler is None or "->Navigate(" in handler.group(1):
+        return "the NewWindowRequested handler loads no address itself"
+    return None
+
+
+def main():
+    dll = strip_comments(
+        open(
+            os.path.join(ROOT, "BrowserLogin", "WhttBrowserLogin.cpp"), encoding="utf-8"
+        ).read()
+    )
+    err = wiring_error(dll)
+    if err:
+        sys.exit("wiring check failed: " + err)
+    # Each broken wiring must fail its check: (what breaks, regex, replacement).
+    wiring_mutants = (
+        (
+            "no check on the popup's own navigations",
+            r"if \(!popupUrlAllowed\(target\)\) \{",
+            "if (false) {",
+        ),
+        (
+            "the popup watched after its first load",
+            r"watchPopup\(id, p\);\s*(if \(FAILED\(args->put_NewWindow\([^\n]*\n"
+            r"[^\n]*\n[^\n]*\n\s*\})",
+            r"\1\n  watchPopup(id, p);",
+        ),
+        (
+            "every popup address opened",
+            r"\|\| !got \|\| !popupUrlAllowed\(target\)\)",
+            "|| !got)",
+        ),
+        (
+            "the opener navigating to the popup's address",
+            r"openPopup\(s, sender, args, owner\);",
+            'sender->Navigate(L"x");',
+        ),
+    )
+    for name, pattern, repl in wiring_mutants:
+        mutant, count = re.subn(pattern, repl, dll)
+        if count != 1:
+            sys.exit("cannot build the wiring negative control: %s" % name)
+        if wiring_error(mutant) is None:
+            sys.exit("the wiring check passes with %s" % name)
+        print("negative control: %s fails the wiring check" % name)
 
     header = open(HEADER, encoding="utf-8").read()
     with tempfile.TemporaryDirectory() as tmp:

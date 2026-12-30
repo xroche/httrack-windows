@@ -44,6 +44,7 @@ Please visit our Website: http://www.httrack.com
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
 #include <deque>
 #include <functional>
 #include <map>
@@ -106,6 +107,7 @@ typedef void(HTS_BL_CALL *bl_trace_fn)(void *ctx, hts_browser_login_id id, int32
 
 static const wchar_t BL_FRAME_CLASS[] = L"WhttBrowserLoginWindow";
 static const wchar_t BL_HUB_CLASS[] = L"WhttBrowserLoginHub";
+static const wchar_t BL_POPUP_CLASS[] = L"WhttBrowserLoginPopup";
 static const wchar_t BL_OLDPROC[] = L"WhttBrowserLoginProc";
 
 /* The window classes belong to this DLL, not to whoever loaded it. */
@@ -141,6 +143,16 @@ struct WipeView {
     if (controller)
       controller->Close();
   }
+};
+
+/* A window a page opened with window.open(). */
+struct Popup {
+  hts_browser_login_id session = 0;
+  HWND frame = NULL;
+  HWND opener = NULL; /* the window that owns it: the login window or another popup */
+  ComPtr<ICoreWebView2Controller> controller;
+  ComPtr<ICoreWebView2> webview;
+  std::map<UINT64, std::string> opening;
 };
 
 struct Session {
@@ -195,6 +207,7 @@ struct Session {
   std::vector<std::string> pages;
   std::map<UINT64, std::string> opening;
   std::vector<BlCookie> cookies;
+  std::vector<std::shared_ptr<Popup> > popups; /* oldest first */
 };
 
 struct Env {
@@ -326,6 +339,31 @@ static void keepSite(Session *s, const std::string &site) {
 static std::shared_ptr<Session> findSession(hts_browser_login_id id) {
   const auto it = g_sessions.find(id);
   return it == g_sessions.end() ? std::shared_ptr<Session>() : it->second;
+}
+
+/* Closes P and the popups it opened, each controller before its window. */
+static void closePopup(Session *s, std::shared_ptr<Popup> p) {
+  /* A popup's own popups are newer, so they sit after it. */
+  for (size_t i = s->popups.size(); i-- > 0;) {
+    if (i < s->popups.size() && p->frame != NULL && s->popups[i]->opener == p->frame)
+      closePopup(s, s->popups[i]);
+  }
+
+  const auto it = std::find(s->popups.begin(), s->popups.end(), p);
+
+  if (it != s->popups.end())
+    s->popups.erase(it);
+  if (p->controller)
+    p->controller->Close();
+  p->controller.Reset();
+  p->webview.Reset();
+  if (p->frame != NULL)
+    DestroyWindow(p->frame);
+}
+
+static void closeAllPopups(Session *s) {
+  while (!s->popups.empty())
+    closePopup(s, s->popups.back());
 }
 
 static bool wrongThread(void) {
@@ -604,6 +642,7 @@ static LRESULT CALLBACK hubProc(HWND window, UINT message, WPARAM wparam, LPARAM
 }
 
 static LRESULT CALLBACK frameProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
+static LRESULT CALLBACK popupProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
 
 static bool registerClasses(void) {
   WNDCLASSEXW cls, existing;
@@ -626,6 +665,17 @@ static bool registerClasses(void) {
     cls.lpfnWndProc = hubProc;
     cls.hInstance = BL_INSTANCE;
     cls.lpszClassName = BL_HUB_CLASS;
+    if (!RegisterClassExW(&cls))
+      return false;
+  }
+  if (!GetClassInfoExW(BL_INSTANCE, BL_POPUP_CLASS, &existing)) {
+    memset(&cls, 0, sizeof(cls));
+    cls.cbSize = sizeof(cls);
+    cls.lpfnWndProc = popupProc;
+    cls.hInstance = BL_INSTANCE;
+    cls.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    cls.hbrBackground = (HBRUSH) (COLOR_WINDOW + 1);
+    cls.lpszClassName = BL_POPUP_CLASS;
     if (!RegisterClassExW(&cls))
       return false;
   }
@@ -1245,6 +1295,10 @@ static void requestEnd(const std::shared_ptr<Session> &s, int32_t result) {
     s->finalUrl = s->lastSource;
   if (s->frame != NULL)
     ShowWindow(s->frame, SW_HIDE);
+  for (size_t i = 0; i < s->popups.size(); i++) {
+    if (s->popups[i]->frame != NULL)
+      ShowWindow(s->popups[i]->frame, SW_HIDE);
+  }
   if (!wantCookies) {
     markReady(s.get());
     return;
@@ -1317,6 +1371,7 @@ static void finishSession(const std::shared_ptr<Session> &s) {
   CallbackScope whole;
 
   s->state = Session::Finishing;
+  closeAllPopups(s.get());
   /* Close the controller before its host window, as Microsoft's sample does. */
   if (s->controller) {
     const std::shared_ptr<WipeView> view = s->wipeView.lock();
@@ -1564,6 +1619,12 @@ static bool startWipe(const std::string &key, uint64_t token, const std::shared_
       || !profile || FAILED(profile.As(&profile2)))
     return false;
 
+  /* A live popup could set a cookie again after the wipe. */
+  for (const auto &it : g_sessions) {
+    if (it.second->key == key)
+      closeAllPopups(it.second.get());
+  }
+
   const std::shared_ptr<WipeView> view = std::make_shared<WipeView>();
   /* The profile is kept until the wipe completes, even if its session ends first. */
   const HRESULT hr = profile2->ClearBrowsingDataAll(
@@ -1804,6 +1865,54 @@ static LRESULT CALLBACK frameProc(HWND window, UINT message, WPARAM wparam, LPAR
   return DefWindowProcW(window, message, wparam, lparam);
 }
 
+static LRESULT CALLBACK popupProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+  Popup *const p = (Popup *) GetWindowLongPtrW(window, GWLP_USERDATA);
+
+  switch (message) {
+  case WM_NCCREATE:
+    SetWindowLongPtrW(window, GWLP_USERDATA,
+                      (LONG_PTR) ((CREATESTRUCTW *) lparam)->lpCreateParams);
+    break;
+  case WM_SIZE:
+    if (p != NULL && p->controller) {
+      RECT rc;
+      if (GetClientRect(window, &rc))
+        p->controller->put_Bounds(rc);
+    }
+    return 0;
+  case WM_DPICHANGED: {
+    const RECT *const to = (const RECT *) lparam;
+    SetWindowPos(window, NULL, to->left, to->top, to->right - to->left, to->bottom - to->top,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    return 0;
+  }
+  case WM_SETFOCUS:
+    if (p != NULL && p->controller)
+      p->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+    return 0;
+  case WM_CLOSE:
+    /* Closes this popup only: the login goes on. */
+    if (p != NULL) {
+      const std::shared_ptr<Session> s = findSession(p->session);
+
+      for (size_t i = 0; s && i < s->popups.size(); i++) {
+        if (s->popups[i].get() == p) {
+          closePopup(s.get(), s->popups[i]);
+          return 0;
+        }
+      }
+    }
+    DestroyWindow(window);
+    return 0;
+  case WM_NCDESTROY:
+    SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+    if (p != NULL)
+      p->frame = NULL;
+    break;
+  }
+  return DefWindowProcW(window, message, wparam, lparam);
+}
+
 /* The work area of the monitor OWNER is on, or of the primary one. */
 static bool workArea(HWND owner, RECT *area) {
   MONITORINFO info;
@@ -1998,6 +2107,8 @@ static void navigateStart(const std::shared_ptr<Session> &s) {
     s->webview->Navigate(wideOf(s->url).c_str());
 }
 
+static void watchNewWindow(hts_browser_login_id id, ICoreWebView2 *webview, HWND owner);
+
 static void watchBrowser(const std::shared_ptr<Session> &s) {
   const hts_browser_login_id id = s->id;
   EventRegistrationToken token;
@@ -2138,22 +2249,7 @@ static void watchBrowser(const std::shared_ptr<Session> &s) {
       })
       .Get(),
     &token);
-  /* A popup would be a second top-level window over a disabled owner, so the login runs
-     in this one. */
-  s->webview->add_NewWindowRequested(
-    Callback<ICoreWebView2NewWindowRequestedEventHandler>(
-      [](ICoreWebView2 *sender, ICoreWebView2NewWindowRequestedEventArgs *args) -> HRESULT {
-        LPWSTR uri = NULL;
-
-        args->put_Handled(TRUE);
-        if (SUCCEEDED(args->get_Uri(&uri)) && uri != NULL && popupUrlAllowed(utf8Of(uri)))
-          sender->Navigate(uri);
-        if (uri != NULL)
-          CoTaskMemFree(uri);
-        return S_OK;
-      })
-      .Get(),
-    &token);
+  watchNewWindow(id, s->webview.Get(), s->frame);
 }
 
 /* FRESH: wipes the session's profile, then loads its first page or the Go press it held. */
@@ -2257,6 +2353,22 @@ static void onController(hts_browser_login_id id, HRESULT made,
     startFreshWipe(id);
 }
 
+/* Starts a controller in HOST on S's profile. */
+static bool createControllerIn(const Session *s, ICoreWebView2Environment *environment, HWND host,
+                               ICoreWebView2CreateCoreWebView2ControllerCompletedHandler *handler) {
+  if (s->mode != HTS_BL_PROFILE_MEMORY)
+    return SUCCEEDED(environment->CreateCoreWebView2Controller(host, handler));
+
+  ComPtr<ICoreWebView2Environment10> env10;
+  ComPtr<ICoreWebView2ControllerOptions> options;
+
+  return SUCCEEDED(environment->QueryInterface(IID_PPV_ARGS(&env10)))
+         && SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&options)) && options
+         && SUCCEEDED(options->put_ProfileName(s->memName.c_str()))
+         && SUCCEEDED(options->put_IsInPrivateModeEnabled(TRUE))
+         && SUCCEEDED(env10->CreateCoreWebView2ControllerWithOptions(host, options.Get(), handler));
+}
+
 static bool createController(const std::shared_ptr<Session> &s,
                              ICoreWebView2Environment *environment) {
   const hts_browser_login_id id = s->id;
@@ -2266,18 +2378,237 @@ static bool createController(const std::shared_ptr<Session> &s,
       return S_OK;
     });
 
-  if (s->mode != HTS_BL_PROFILE_MEMORY)
-    return SUCCEEDED(environment->CreateCoreWebView2Controller(s->frame, handler.Get()));
+  return createControllerIn(s.get(), environment, s->frame, handler.Get());
+}
 
-  ComPtr<ICoreWebView2Environment10> env10;
-  ComPtr<ICoreWebView2ControllerOptions> options;
+/* ------------------------------------------------------------ */
+/* Popups                                                       */
+/* ------------------------------------------------------------ */
 
-  return SUCCEEDED(environment->QueryInterface(IID_PPV_ARGS(&env10)))
-         && SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&options)) && options
-         && SUCCEEDED(options->put_ProfileName(s->memName.c_str()))
-         && SUCCEEDED(options->put_IsInPrivateModeEnabled(TRUE))
-         && SUCCEEDED(env10->CreateCoreWebView2ControllerWithOptions(s->frame, options.Get(),
-                                                                     handler.Get()));
+/* A popup loads only http and https pages. Its sites count like the login window's, and
+   nothing else it does reaches the host. */
+static void watchPopup(hts_browser_login_id id, const std::shared_ptr<Popup> &p) {
+  const std::weak_ptr<Popup> weak = p;
+  EventRegistrationToken token;
+
+  p->webview->add_NavigationStarting(
+    Callback<ICoreWebView2NavigationStartingEventHandler>(
+      [id, weak](ICoreWebView2 *, ICoreWebView2NavigationStartingEventArgs *args) -> HRESULT {
+        const std::shared_ptr<Session> s = findSession(id);
+        const std::shared_ptr<Popup> p = weak.lock();
+        UINT64 nav = 0;
+        BOOL redirected = FALSE;
+        LPWSTR uri = NULL;
+
+        if (!s || !p || FAILED(args->get_NavigationId(&nav))) {
+          args->put_Cancel(TRUE);
+          return S_OK;
+        }
+        if (SUCCEEDED(args->get_IsRedirected(&redirected)) && redirected)
+          keepSite(s.get(), p->opening[nav]);
+
+        const std::string target = SUCCEEDED(args->get_Uri(&uri)) ? takeString(uri) : std::string();
+
+        if (!popupUrlAllowed(target)) {
+          p->opening.erase(nav);
+          args->put_Cancel(TRUE);
+          return S_OK;
+        }
+        p->opening[nav] = siteOf(target);
+        return S_OK;
+      })
+      .Get(),
+    &token);
+  p->webview->add_NavigationCompleted(
+    Callback<ICoreWebView2NavigationCompletedEventHandler>(
+      [id, weak](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *args) -> HRESULT {
+        const std::shared_ptr<Session> s = findSession(id);
+        const std::shared_ptr<Popup> p = weak.lock();
+        ComPtr<ICoreWebView2NavigationCompletedEventArgs2> withStatus;
+        UINT64 nav = 0;
+        BOOL success = FALSE;
+        int status = 0;
+
+        if (!s || !p || FAILED(args->get_NavigationId(&nav)))
+          return S_OK;
+        args->get_IsSuccess(&success);
+        if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&withStatus))))
+          withStatus->get_HttpStatusCode(&status);
+        if (success || status > 0)
+          keepSite(s.get(), p->opening[nav]);
+        p->opening.erase(nav);
+        return S_OK;
+      })
+      .Get(),
+    &token);
+  p->webview->add_WindowCloseRequested(
+    Callback<ICoreWebView2WindowCloseRequestedEventHandler>(
+      [id, weak](ICoreWebView2 *, IUnknown *) -> HRESULT {
+        const std::shared_ptr<Session> s = findSession(id);
+        const std::shared_ptr<Popup> p = weak.lock();
+
+        if (s && p)
+          closePopup(s.get(), p);
+        return S_OK;
+      })
+      .Get(),
+    &token);
+  p->webview->add_DocumentTitleChanged(
+    Callback<ICoreWebView2DocumentTitleChangedEventHandler>(
+      [weak](ICoreWebView2 *sender, IUnknown *) -> HRESULT {
+        const std::shared_ptr<Popup> p = weak.lock();
+        LPWSTR title = NULL;
+
+        if (p && p->frame != NULL && SUCCEEDED(sender->get_DocumentTitle(&title)) && title != NULL)
+          SetWindowTextW(p->frame, title);
+        if (title != NULL)
+          CoTaskMemFree(title);
+        return S_OK;
+      })
+      .Get(),
+    &token);
+  watchNewWindow(id, p->webview.Get(), p->frame);
+}
+
+/* The popup's browser started: it becomes the window the page asked for. False refuses it. */
+static bool onPopupController(hts_browser_login_id id, const std::weak_ptr<Popup> &weak,
+                              HRESULT made, ICoreWebView2Controller *controller,
+                              ICoreWebView2NewWindowRequestedEventArgs *args) {
+  const std::shared_ptr<Session> s = findSession(id);
+  const std::shared_ptr<Popup> p = weak.lock();
+  ComPtr<ICoreWebView2> webview;
+
+  if (!s || !p || s->state != Session::Open || p->frame == NULL || FAILED(made)
+      || controller == NULL || FAILED(controller->get_CoreWebView2(&webview)) || !webview) {
+    if (controller != NULL)
+      controller->Close();
+    if (s && p)
+      closePopup(s.get(), p);
+    return false;
+  }
+  p->controller = controller;
+  p->webview = webview;
+
+  ComPtr<ICoreWebView2Settings> settings;
+  ComPtr<ICoreWebView2Settings2> settings2;
+
+  if (!s->userAgentOverride.empty() && SUCCEEDED(webview->get_Settings(&settings)) && settings
+      && SUCCEEDED(settings.As(&settings2)))
+    settings2->put_UserAgent(wideOf(s->userAgentOverride).c_str());
+  /* Watched before it loads anything, so its first address is checked too. */
+  watchPopup(id, p);
+  if (FAILED(args->put_NewWindow(webview.Get()))) {
+    closePopup(s.get(), p);
+    return false;
+  }
+
+  RECT rc;
+
+  if (GetClientRect(p->frame, &rc))
+    controller->put_Bounds(rc);
+  controller->put_IsVisible(TRUE);
+  ShowWindow(p->frame, SW_SHOW);
+  controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+  return true;
+}
+
+/* Opens the window ARGS asks for, owned by OWNER, on S's profile, or refuses it. */
+static void openPopup(const std::shared_ptr<Session> &s, ICoreWebView2 *sender,
+                      ICoreWebView2NewWindowRequestedEventArgs *args, HWND owner) {
+  ComPtr<ICoreWebView2_2> sender2;
+  ComPtr<ICoreWebView2Environment> environment;
+  ComPtr<ICoreWebView2WindowFeatures> features;
+  ComPtr<ICoreWebView2Deferral> deferral;
+  BOOL hasSize = FALSE;
+  UINT32 askedW = 0, askedH = 0;
+  int width = 500, height = 600;
+
+  if (!IsWindow(owner) || FAILED(sender->QueryInterface(IID_PPV_ARGS(&sender2)))
+      || FAILED(sender2->get_Environment(&environment)) || !environment) {
+    args->put_Handled(TRUE);
+    return;
+  }
+  if (SUCCEEDED(args->get_WindowFeatures(&features)) && features
+      && SUCCEEDED(features->get_HasSize(&hasSize)) && hasSize
+      && SUCCEEDED(features->get_Width(&askedW)) && SUCCEEDED(features->get_Height(&askedH))) {
+    /* Within reason: the work area clamps it again below. */
+    width = (int) (askedW < 100 ? 100 : askedW > 4096 ? 4096 : askedW);
+    height = (int) (askedH < 100 ? 100 : askedH > 4096 ? 4096 : askedH);
+  }
+
+  const std::shared_ptr<Popup> p = std::make_shared<Popup>();
+
+  p->session = s->id;
+  p->opener = owner;
+  p->frame = CreateWindowExW(0, BL_POPUP_CLASS, L"", WS_OVERLAPPEDWINDOW, 0, 0, 640, 480, owner,
+                             NULL, BL_INSTANCE, p.get());
+  if (p->frame == NULL) {
+    args->put_Handled(TRUE);
+    return;
+  }
+
+  RECT outer, inner, work;
+  const int dpi = windowDpi(owner);
+  int x, y;
+
+  if (GetWindowRect(p->frame, &outer) && GetClientRect(p->frame, &inner)) {
+    width = MulDiv(width, dpi, 96) + (outer.right - outer.left) - inner.right;
+    height = MulDiv(height, dpi, 96) + (outer.bottom - outer.top) - inner.bottom;
+  }
+  if (workArea(owner, &work)) {
+    if (width > work.right - work.left)
+      width = work.right - work.left;
+    if (height > work.bottom - work.top)
+      height = work.bottom - work.top;
+  }
+  placeOnOwner(owner, width, height, &x, &y);
+  SetWindowPos(p->frame, NULL, x, y, width, height,
+               SWP_NOZORDER | SWP_NOACTIVATE | (x == CW_USEDEFAULT ? SWP_NOMOVE : 0));
+  if (FAILED(args->GetDeferral(&deferral)) || !deferral) {
+    DestroyWindow(p->frame);
+    args->put_Handled(TRUE);
+    return;
+  }
+  s->popups.push_back(p);
+
+  const hts_browser_login_id id = s->id;
+  const std::weak_ptr<Popup> weak = p;
+  const ComPtr<ICoreWebView2NewWindowRequestedEventArgs> held = args;
+  const auto handler = Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+    [id, weak, held, deferral](HRESULT made, ICoreWebView2Controller *controller) -> HRESULT {
+      if (!onPopupController(id, weak, made, controller, held.Get()))
+        held->put_Handled(TRUE);
+      deferral->Complete();
+      return S_OK;
+    });
+
+  if (!createControllerIn(s.get(), environment.Get(), p->frame, handler.Get())) {
+    closePopup(s.get(), p);
+    args->put_Handled(TRUE);
+    deferral->Complete();
+  }
+}
+
+/* window.open() from WEBVIEW opens a popup owned by OWNER, for an http or https address. */
+static void watchNewWindow(hts_browser_login_id id, ICoreWebView2 *webview, HWND owner) {
+  EventRegistrationToken token;
+
+  webview->add_NewWindowRequested(
+    Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+      [id, owner](ICoreWebView2 *sender, ICoreWebView2NewWindowRequestedEventArgs *args) -> HRESULT {
+        const std::shared_ptr<Session> s = findSession(id);
+        LPWSTR uri = NULL;
+        const bool got = SUCCEEDED(args->get_Uri(&uri)) && uri != NULL;
+        const std::string target = takeString(uri);
+
+        if (!s || s->state != Session::Open || !got || !popupUrlAllowed(target))
+          args->put_Handled(TRUE);
+        else
+          openPopup(s, sender, args, owner);
+        return S_OK;
+      })
+      .Get(),
+    &token);
 }
 
 /* Starts S's browser. False when it failed at once. */

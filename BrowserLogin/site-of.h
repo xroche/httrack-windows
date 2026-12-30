@@ -66,7 +66,7 @@ static inline std::string hostOf(const std::string &site) {
   return port == std::string::npos ? host : host.substr(0, port);
 }
 
-/* May a page open URI as a popup? Only an http or https address with a host loads. */
+/* May a popup open on URI, or go to it? Only an http or https address with a host loads. */
 static inline bool popupUrlAllowed(const std::string &uri) {
   return !hostOf(siteOf(uri)).empty();
 }

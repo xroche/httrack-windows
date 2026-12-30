@@ -158,6 +158,13 @@ user32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, TIMER
 user32.SetTimer.restype = ctypes.c_size_t
 user32.KillTimer.argtypes = [wintypes.HWND, ctypes.c_size_t]
 WM_ENABLE, WM_CLOSE, BM_CLICK = 0x000A, 0x0010, 0x00F5
+GW_OWNER = 4
+POPUP_CLASS = "WhttBrowserLoginPopup"
+user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.GetWindow.restype = wintypes.HWND
+user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+user32.GetDpiForWindow.restype = wintypes.UINT
 WS_POPUP, WS_VISIBLE, WS_OVERLAPPEDWINDOW = 0x80000000, 0x10000000, 0x00CF0000
 WS_EX_DLGMODALFRAME, WS_EX_TOOLWINDOW = 0x00000001, 0x00000080
 LRESULT = ctypes.c_ssize_t
@@ -1511,6 +1518,168 @@ class Driver:
             % after.result,
         )
 
+    def popup_server(self):
+        """Pages for the popup steps. A popup goes to localhost and its opener stays on
+        127.0.0.1, so on_page tells which window loaded a site."""
+        pages = {
+            "/opener": """<title>Opener</title><script>
+var p = window.open("{other}/popup", "p1", "width=420,height=360");
+if (!p) location.href = "/done/refused";
+window.addEventListener("message", function (e) {{
+  if (e.data !== "from-popup") return;
+  setTimeout(function () {{ location.href = "/done/" + (p.closed ? "closed" : "open"); }}, 1000);
+}});
+</script>""",
+            "/popup": """<title>Popup</title><script>
+window.opener.postMessage("from-popup", "*");
+window.close();
+</script>""",
+            "/blank-opener": """<title>Blank</title><script>
+var p = window.open("", "p2", "width=420,height=360");
+location.href = "/done/" + (p ? "blank-opened" : "blank-refused");
+</script>""",
+            "/away-opener": """<title>Away</title><script>
+var p = window.open("/to-blank", "p3", "width=420,height=360");
+if (!p) location.href = "/done/refused";
+window.addEventListener("message", function (e) {{
+  if (e.data !== "loaded") return;
+  setTimeout(function () {{
+    var h;
+    try {{ h = p.location.href; }} catch (x) {{ h = "unreadable"; }}
+    location.href = "/done/" + (h === "about:blank" ? "blank-loaded" : "blank-stopped");
+  }}, 1500);
+}});
+</script>""",
+            "/to-blank": """<title>To blank</title><script>
+window.opener.postMessage("loaded", "*");
+location.href = "about:blank";
+</script>""",
+            "/stay-opener": """<title>Stay opener</title><script>
+window.open("{other}/stay", "p4", "width=420,height=360");
+</script>""",
+            "/stay": "<title>Stay</title><p>stays open</p>",
+        }
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                port = self.server.server_address[1]
+                path = self.path.split("?")[0]
+                if path.startswith("/done/"):
+                    html = "<title>done</title>"
+                else:
+                    html = pages.get(path)
+                if html is None:
+                    self.send_error(404)
+                    return
+                body = html.format(other="http://localhost:%d" % port).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        return srv
+
+    def popup_windows(self, title=None):
+        """The popup windows open in this process, or the one titled TITLE."""
+        found = []
+        hwnd = None
+        while True:
+            hwnd = user32.FindWindowExW(None, hwnd, POPUP_CLASS, title)
+            if not hwnd:
+                return found
+            found.append(hwnd)
+
+    def popup_ends(self, srv, page, profile, mode=KEEP):
+        """Opens PAGE, and returns the session once the opener reached /done/."""
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        self.configure(done=base + "/done/")
+        sess = Session(base + page, profile, mode)
+        self.open(sess)
+        check(self.wait_end(sess, 60), "popup %s: the session ends" % page)
+        return sess, base
+
+    def popups(self, profile):
+        """window.open() opens a real window: window.opener works, window.close() closes
+        it alone, and its sites count. Only an http or https address opens one."""
+        srv = self.popup_server()
+        other = "http://localhost:%d" % srv.server_address[1]
+        try:
+            sess, base = self.popup_ends(srv, "/opener", profile)
+            check(
+                sess.info.get("final-url") == base + "/done/closed",
+                "popup: it posts to window.opener and closes itself: %r"
+                % sess.info.get("final-url"),
+            )
+            check(other in sess.pages, "popup: its site counts: %r" % sess.pages)
+
+            name = "bl-popup-memory"
+            self.memory_names.add(name)
+            sess, base = self.popup_ends(srv, "/opener", name, MEMORY)
+            check(
+                sess.info.get("final-url") == base + "/done/closed",
+                "popup: MEMORY opens it on the same profile: %r"
+                % sess.info.get("final-url"),
+            )
+            self.forget_memory(name, "popup: forget(MEMORY)")
+
+            sess, base = self.popup_ends(srv, "/blank-opener", profile)
+            check(
+                sess.info.get("final-url") == base + "/done/blank-refused",
+                "popup: a blank window.open() is refused: %r"
+                % sess.info.get("final-url"),
+            )
+
+            sess, base = self.popup_ends(srv, "/away-opener", profile)
+            check(
+                sess.info.get("final-url") == base + "/done/blank-stopped",
+                "popup: it cannot leave http for about:blank: %r"
+                % sess.info.get("final-url"),
+            )
+            check(
+                not self.popup_windows(),
+                "popup: the session's end closes the popups still open",
+            )
+
+            base = "http://127.0.0.1:%d" % srv.server_address[1]
+            self.configure()
+            sess = Session(base + "/stay-opener", profile)
+            sid, _ = self.open(sess)
+            check(
+                pump_until(lambda: self.popup_windows("Stay"), 30),
+                "popup: the window takes the page title",
+            )
+            stay = self.popup_windows("Stay")
+            if stay:
+                rc = wintypes.RECT()
+                user32.GetClientRect(stay[0], ctypes.byref(rc))
+                dpi = user32.GetDpiForWindow(stay[0]) or 96
+                want = (420 * dpi // 96, 360 * dpi // 96)
+                got = (rc.right, rc.bottom)
+                check(
+                    abs(got[0] - want[0]) <= 2 and abs(got[1] - want[1]) <= 2,
+                    "popup: window.open() sizes it: %r, want %r" % (got, want),
+                )
+                check(
+                    user32.GetWindow(stay[0], GW_OWNER)
+                    == user32.FindWindowW(None, sess.title),
+                    "popup: the login window owns it",
+                )
+            self.click(sess, "Clear login")
+            check(pump_until(lambda: self.tracer.of(sid, EV_CLEAR), 30), "popup: CLEAR")
+            check(not self.popup_windows(), "popup: Clear closes the popups first")
+            self.api.close(sid, DISCARD)
+            check(self.wait_end(sess, 30), "popup: the Clear session ends")
+        finally:
+            srv.shutdown()
+            self.configure()
+
     def run(self):
         profile = os.path.join(self.tmp, "keep")
         steps = [
@@ -1525,6 +1694,7 @@ class Driver:
             ("clear", lambda: self.clear(profile)),
             ("crash", lambda: self.crash(os.path.join(self.tmp, "crash"))),
             ("fresh", lambda: self.fresh(profile)),
+            ("popups", lambda: self.popups(os.path.join(self.tmp, "popups"))),
             ("null-profile", self.null_profile),
             ("memory", self.memory),
             ("memory-keeper", self.memory_keeper_gone),
