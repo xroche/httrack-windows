@@ -1536,7 +1536,17 @@ window.close();
 </script>""",
             "/blank-opener": """<title>Blank</title><script>
 var p = window.open("", "p2", "width=420,height=360");
-location.href = "/done/" + (p ? "blank-opened" : "blank-refused");
+var q = window.open("about:blank", "p2b", "width=420,height=360");
+var d = window.open("data:text/html,<title>D</title>", "p2d");
+location.href = "/done/" + (p && q ? (d ? "data-opened" : "blank-opened") : "blank-refused");
+</script>""",
+            "/blank-signin": """<title>Blank signin</title><script>
+var p = window.open("about:blank", "p6", "width=420,height=360");
+setTimeout(function () {{ p.location.href = "{other}/popup"; }}, 300);
+window.addEventListener("message", function (e) {{
+  if (e.data !== "from-popup") return;
+  setTimeout(function () {{ location.href = "/done/" + (p.closed ? "closed" : "open"); }}, 1000);
+}});
 </script>""",
             "/away-opener": """<title>Away</title><script>
 var p = window.open("/to-blank", "p3", "width=420,height=360");
@@ -1575,6 +1585,8 @@ if (a) a.document.write("<title>Written</title><p>written by the opener</p>");
 window.open("/to-data", "o2", "width=420,height=360");
 var b = window.open("/no-content", "o4", "width=420,height=360");
 if (b) b.document.write("<title>Fake</title><p>written by the opener</p>");
+var c = window.open("", "o5", "width=420,height=360");
+if (c) c.document.write("<title>Blank written</title><p>written by the opener</p>");
 </script>""",
             "/slow": "<title>Slow</title><p>slow</p>",
         }
@@ -1691,8 +1703,15 @@ if (b) b.document.write("<title>Fake</title><p>written by the opener</p>");
 
             sess, base = self.run_until_done(srv, "/blank-opener", profile)
             check(
-                sess.info.get("final-url") == base + "/done/blank-refused",
-                "popup: a blank window.open() is refused: %r"
+                sess.info.get("final-url") == base + "/done/blank-opened",
+                "popup: a blank window.open() opens, a data: one does not: %r"
+                % sess.info.get("final-url"),
+            )
+
+            sess, base = self.run_until_done(srv, "/blank-signin", profile)
+            check(
+                sess.info.get("final-url") == base + "/done/closed",
+                "popup: a blank popup sent on to a web page works: %r"
                 % sess.info.get("final-url"),
             )
 

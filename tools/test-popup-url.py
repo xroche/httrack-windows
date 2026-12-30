@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HEADER = os.path.join(ROOT, "BrowserLogin", "site-of.h")
-EXPECTED_LINE = "popup url ok on 26 checks"
+EXPECTED_LINE = "popup url ok on 33 checks"
 
 
 def build_and_run(tmp, header_text):
@@ -46,19 +46,21 @@ def build_and_run(tmp, header_text):
 # Each check the popup wiring must pass: (what it guards, regex on the comment-free DLL).
 WIRING = (
     (
-        "the NewWindowRequested handler refuses what popupUrlAllowed() refuses",
-        r"if \(!s \|\| s->state != Session::Open \|\| !popupUrlAllowed\(target\)\)"
+        "the NewWindowRequested handler opens only a web address or a blank page",
+        r"if \(!s \|\| s->state != Session::Open\s*"
+        r"\|\| !\(popupUrlAllowed\(target\) \|\| popupBlank\(target\)\)\)"
         r"\s*args->put_Handled\(TRUE\);\s*else\s*openPopup\(",
     ),
     (
-        "a popup's own navigations are cancelled unless popupUrlAllowed()",
-        r"if \(!popupUrlAllowed\(target\)\) \{\s*args->put_Cancel\(TRUE\);",
+        "a popup goes only to a web address, or to a blank page before one",
+        r"if \(!popupUrlAllowed\(target\)\) \{\s*if \(p->webStarted \|\| "
+        r"!popupBlank\(target\)\)\s*args->put_Cancel\(TRUE\);\s*return S_OK;\s*\}"
+        r"\s*p->webStarted = true;",
     ),
     (
         "a popup shows only once a web page loaded in it",
         r"if \(!\(success \|\| status > 0\) \|\| p->committed != nav"
-        r" \|\| !popupUrlAllowed\(here\)[^{]*\{"
-        r"\s*closePopup\(s\.get\(\), p\);\s*return S_OK;\s*\}\s*p->shown = true;"
+        r" \|\| !popupUrlAllowed\(here\)\)\s*return S_OK;\s*p->shown = true;"
         r"\s*ShowWindow\(p->frame, SW_SHOW\);",
     ),
     (
@@ -122,8 +124,18 @@ def main():
         ),
         (
             "every popup address opened",
-            r"\|\| s->state != Session::Open \|\| !popupUrlAllowed\(target\)\)",
-            "|| s->state != Session::Open)",
+            r"\s*\|\| !\(popupUrlAllowed\(target\) \|\| popupBlank\(target\)\)\)",
+            ")",
+        ),
+        (
+            "a blank page allowed after the first web load",
+            r"p->webStarted \|\| ",
+            "",
+        ),
+        (
+            "any page allowed before the first web load",
+            r" \|\| !popupBlank\(target\)\)\s*args->put_Cancel",
+            ") args->put_Cancel",
         ),
         (
             "the opener navigating to the popup's address",
@@ -190,6 +202,12 @@ def main():
             r"return !hostOf\(siteOf\(uri\)\)\.empty\(\);",
             "return !siteOf(uri).empty();",
             ("FAIL: https:///path", "FAIL: https://:443/"),
+        ),
+        (
+            "every about: page as blank",
+            r'uri == "about:blank"',
+            'uri.compare(0, 6, "about:") == 0',
+            ("FAIL: blank 'about:srcdoc'", "FAIL: blank 'about:blank#x'"),
         ),
     )
     for name, pattern, repl, wants in mutants:

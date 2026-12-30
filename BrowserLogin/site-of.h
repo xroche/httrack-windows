@@ -71,4 +71,9 @@ static inline bool popupUrlAllowed(const std::string &uri) {
   return !hostOf(siteOf(uri)).empty();
 }
 
+/* Is URI the blank page a popup may start on, before a sign-in script sends it on? */
+static inline bool popupBlank(const std::string &uri) {
+  return uri.empty() || uri == "about:blank";
+}
+
 #endif

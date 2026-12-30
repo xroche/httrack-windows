@@ -153,6 +153,7 @@ struct Popup {
   ComPtr<ICoreWebView2Controller> controller;
   ComPtr<ICoreWebView2> webview;
   bool shown = false; /* its first page loaded, from an http or https address */
+  bool webStarted = false; /* an http or https load started, so no more blank pages */
   std::map<UINT64, std::string> opening; /* navigation id -> the site it is loading */
   UINT64 committed = 0; /* the last allowed navigation that put a new page in it */
 };
@@ -2415,9 +2416,11 @@ static void watchPopup(hts_browser_login_id id, const std::shared_ptr<Popup> &p)
         const std::string target = SUCCEEDED(args->get_Uri(&uri)) ? takeString(uri) : std::string();
 
         if (!popupUrlAllowed(target)) {
-          args->put_Cancel(TRUE);
+          if (p->webStarted || !popupBlank(target))
+            args->put_Cancel(TRUE);
           return S_OK;
         }
+        p->webStarted = true;
         p->opening[nav] = siteOf(target);
         return S_OK;
       })
@@ -2458,16 +2461,17 @@ static void watchPopup(hts_browser_login_id id, const std::shared_ptr<Popup> &p)
         if (p->shown)
           return S_OK;
 
-        /* Until a web page loads, the window holds the opener's blank document, so a
-           navigation that ends without a new page (204, download) shows nothing. */
+        /* Until a web page loads, the window holds the opener's blank document, so it
+           stays hidden through blank pages and loads that bring no new page (204). */
         const std::string here =
           SUCCEEDED(sender->get_Source(&source)) ? takeString(source) : std::string();
 
-        if (!(success || status > 0) || p->committed != nav || !popupUrlAllowed(here)
-            || p->frame == NULL || s->state != Session::Open) {
+        if (p->frame == NULL || s->state != Session::Open) {
           closePopup(s.get(), p);
           return S_OK;
         }
+        if (!(success || status > 0) || p->committed != nav || !popupUrlAllowed(here))
+          return S_OK;
         p->shown = true;
         ShowWindow(p->frame, SW_SHOW);
         p->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
@@ -2627,7 +2631,8 @@ static void openPopup(const std::shared_ptr<Session> &s, ICoreWebView2 *sender,
   }
 }
 
-/* window.open() from WEBVIEW opens a popup owned by OWNER, for an http or https address. */
+/* window.open() from WEBVIEW opens a hidden popup owned by OWNER, for an http or https
+   address or a blank page. */
 static void watchNewWindow(hts_browser_login_id id, ICoreWebView2 *webview, HWND owner) {
   EventRegistrationToken token;
 
@@ -2639,7 +2644,8 @@ static void watchNewWindow(hts_browser_login_id id, ICoreWebView2 *webview, HWND
         const std::string target =
           SUCCEEDED(args->get_Uri(&uri)) ? takeString(uri) : std::string();
 
-        if (!s || s->state != Session::Open || !popupUrlAllowed(target))
+        if (!s || s->state != Session::Open
+            || !(popupUrlAllowed(target) || popupBlank(target)))
           args->put_Handled(TRUE);
         else
           openPopup(s, sender, args, owner);
