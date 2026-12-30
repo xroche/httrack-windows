@@ -60,7 +60,7 @@ Please visit our Website: http://www.httrack.com
 #include <WebView2EnvironmentOptions.h>
 
 #include "htsbrowserlogin.h"
-#include "popup-url.h"
+#include "site-of.h"
 #ifdef HTS_BROWSER_LOGIN_TEST
 #include "htsbrowserlogin_test.h"
 #endif
@@ -312,36 +312,6 @@ static std::string takeString(LPWSTR owned) {
 
 static std::string strOf(const char *s) {
   return s != NULL ? std::string(s) : std::string();
-}
-
-/* The scheme, host and port of an http or https URI, or "". Dropping the rest keeps no
-   sign-in token or password. */
-static std::string siteOf(const std::string &uri) {
-  const size_t colon = uri.find("://");
-
-  if (colon == std::string::npos
-      || (_stricmp(uri.substr(0, colon).c_str(), "http") != 0
-          && _stricmp(uri.substr(0, colon).c_str(), "https") != 0))
-    return std::string();
-
-  const size_t end = uri.find_first_of("/?#\\", colon + 3);
-  const std::string authority =
-    uri.substr(colon + 3, end == std::string::npos ? std::string::npos : end - colon - 3);
-
-  return uri.substr(0, colon + 3) + authority.substr(authority.rfind('@') + 1);
-}
-
-/* The host of a siteOf() answer, without the port. */
-static std::string hostOf(const std::string &site) {
-  const size_t colon = site.find("://");
-  std::string host = colon == std::string::npos ? site : site.substr(colon + 3);
-
-  if (!host.empty() && host[0] == '[') {
-    const size_t close = host.find(']');
-    return close == std::string::npos ? host : host.substr(0, close + 1);
-  }
-  const size_t port = host.find(':');
-  return port == std::string::npos ? host : host.substr(0, port);
 }
 
 static void keepSite(Session *s, const std::string &site) {
@@ -2176,7 +2146,7 @@ static void watchBrowser(const std::shared_ptr<Session> &s) {
         LPWSTR uri = NULL;
 
         args->put_Handled(TRUE);
-        if (SUCCEEDED(args->get_Uri(&uri)) && popupUrlAllowed(uri))
+        if (SUCCEEDED(args->get_Uri(&uri)) && uri != NULL && popupUrlAllowed(utf8Of(uri)))
           sender->Navigate(uri);
         if (uri != NULL)
           CoTaskMemFree(uri);

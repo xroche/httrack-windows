@@ -1,38 +1,41 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright (C) 2026 Xavier Roche and other contributors
 
-   Which popup addresses the WebView2 login window loads. Driven by tools/test-popup-url.py. */
+   Checks which popup addresses the WebView2 login window loads. Run by tools/test-popup-url.py. */
 
 #include <stdio.h>
-#include <wchar.h>
-#define _wcsnicmp wcsncasecmp
-#include "../BrowserLogin/popup-url.h"
+#include <strings.h>
+#define _stricmp strcasecmp
+#include "../BrowserLogin/site-of.h"
 
 static const struct {
-  const wchar_t *uri;
+  const char *uri;
   bool allowed;
 } cases[] = {
-  {L"https://login.example/", true},
-  {L"http://login.example", true},
-  {L"HTTPS://login.example/x?y#z", true},
-  {L"https://user:pw@login.example:8443/", true},
-  {L"http://127.0.0.1:8080/popped", true},
-  {L"http://[::1]/", true},
-  {L"file:///C:/Windows/win.ini", false},
-  {L"data:text/html,<title>x</title>", false},
-  {L"javascript:alert(1)", false},
-  {L"about:blank", false},
-  {L"blob:https://login.example/1", false},
-  {L"ftp://login.example/", false},
-  {L"httpx://login.example/", false},
-  {L"http:login.example", false},
-  {L"https:///path", false},
-  {L"https://", false},
-  {L"https://user@/", false},
-  {L"https://:443/", false},
-  {L"https://?q", false},
-  {L"", false},
-  {NULL, false},
+  {"https://login.example/", true},
+  {"http://login.example", true},
+  {"HTTPS://login.example/x?y#z", true},
+  {"https://user:pw@login.example:8443/", true},
+  {"http://127.0.0.1:8080/popped", true},
+  {"http://[::1]/", true},
+  {"file:///C:/Windows/win.ini", false},
+  {"data:text/html,<title>x</title>", false},
+  {"javascript:alert(1)", false},
+  {"about:blank", false},
+  {"blob:https://login.example/1", false},
+  {"ftp://login.example/", false},
+  {"httpx://login.example/", false},
+  {"http:login.example", false},
+  {"https:///path", false},
+  {"https://#x", false},
+  {"https://\\x", false},
+  {"https://a@b@/", false},
+  {"https://u@:443/", false},
+  {"http:/login.example", false},
+  {"https://user@/", false},
+  {"https://:443/", false},
+  {"https://?q", false},
+  {"", false},
 };
 
 int main(void) {
@@ -41,8 +44,7 @@ int main(void) {
 
   for (int i = 0; i < n; i++)
     if (popupUrlAllowed(cases[i].uri) != cases[i].allowed) {
-      printf("FAIL: %ls should be %s\n", cases[i].uri ? cases[i].uri : L"(null)",
-             cases[i].allowed ? "loaded" : "refused");
+      printf("FAIL: %s should be %s\n", cases[i].uri, cases[i].allowed ? "allowed" : "refused");
       fails++;
     }
   if (fails == 0)

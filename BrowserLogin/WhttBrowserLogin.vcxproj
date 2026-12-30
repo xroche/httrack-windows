@@ -151,7 +151,7 @@
 
   <ItemGroup>
     <ClCompile Include="WhttBrowserLogin.cpp" />
-    <ClInclude Include="popup-url.h" />
+    <ClInclude Include="site-of.h" />
   </ItemGroup>
 
   <ItemGroup>
