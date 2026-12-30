@@ -277,15 +277,15 @@ def reopen_options(main, pid, ids):
     if strays:
         said = " / ".join(text for h in strays for _, _, cls, text in controls(h)
                           if cls == "Static" and text)
-        raise RuntimeError(f"the second Set options put up a box: {said}")
+        raise RuntimeError(f"the second Modify options put up a box: {said}")
     if len(sheets) != 1:
-        raise RuntimeError(f"the second Set options opened {len(sheets)} sheets")
+        raise RuntimeError(f"the second Modify options opened {len(sheets)} sheets")
     sheet = sheets[0]
     # Containment, not size: a sheet that merely fits can still hang off the bottom.
     box = win32gui.GetWindowRect(sheet)
     desk = win32gui.GetWindowRect(win32gui.GetDesktopWindow())
     if box[0] < desk[0] or box[1] < desk[1] or box[2] > desk[2] or box[3] > desk[3]:
-        raise RuntimeError(f"the second Set options put the sheet at {box}, "
+        raise RuntimeError(f"the second Modify options put the sheet at {box}, "
                            f"outside the desktop {desk}")
     # The buttons sit on the bottom edge, where a grown page can cover them. Hit-test
     # inside the sheet, because WindowFromPoint answers against every other top-level
@@ -293,15 +293,15 @@ def reopen_options(main, pid, ids):
     for button in (IDOK, IDCANCEL):
         hwnd = find(sheet, control_id=button, class_name="Button")
         if hwnd is None:
-            raise RuntimeError(f"the second Set options has no button {button}")
+            raise RuntimeError(f"the second Modify options has no button {button}")
         left, top, right, bottom = win32gui.GetWindowRect(hwnd)
         middle = win32gui.ScreenToClient(sheet, ((left + right) // 2, (top + bottom) // 2))
         hit = win32gui.ChildWindowFromPointEx(sheet, middle, CWP_SKIPINVISIBLE)
         if hit != hwnd:
             raise RuntimeError(f"button {button} is covered by {hit:#x} "
-                               f"on the second Set options")
+                               f"on the second Modify options")
     close_options(sheet, pid, IDOK)
-    print("  second Set options: clean")
+    print("  second Modify options: clean")
 
 
 def toggle(box, want, parent):

@@ -88,7 +88,7 @@ in `run()`, anchored on a control ID from that pane's dialog.
 - `PrintWindow` through a child window's own device context dies on the runner with
   `DeleteDC failed`, so the panel is cropped out of a shot of the whole window rather
   than captured directly. The crop box still comes from the pane's live rectangle.
-- The options sheet opens **once**. A second "Set options..." throws "Encountered an
+- The options sheet opens **once**. A second "Modify options..." throws "Encountered an
   improper argument" inside MFC and leaves a message box over the wizard, so the
   connection count and rate cap are set on the way out of the first visit, after every
   tab has been shot with its defaults.
