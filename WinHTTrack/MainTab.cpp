@@ -127,7 +127,7 @@ void CMainTab::AddControlPages()
   AddPage(&m_option1);        /* Links */
   AddPage(&m_option2);        /* Build */
   AddPage(&m_option8);        /* Spider */
-  AddPage(&m_option11);       /* MIME types */
+  AddPage(&m_option11);       /* MIME Types */
   AddPage(&m_option6);        /* Browser ID */
   AddPage(&m_option9);        /* Log, Index, cache */
   AddPage(&m_option3);        /* Expert */
