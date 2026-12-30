@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HEADER = os.path.join(ROOT, "BrowserLogin", "site-of.h")
-EXPECTED_LINE = "popup url ok on 24 checks"
+EXPECTED_LINE = "popup url ok on 26 checks"
 
 
 def build_and_run(tmp, header_text):

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright (C) 2026 Xavier Roche and other contributors
 
-   Checks which popup addresses the WebView2 login window loads. Run by tools/test-popup-url.py. */
+   This table pins which popup addresses the WebView2 login window loads.
+   tools/test-popup-url.py runs it. */
 
 #include <stdio.h>
 #include <strings.h>
@@ -32,6 +33,8 @@ static const struct {
   {"https://a@b@/", false},
   {"https://u@:443/", false},
   {"http:/login.example", false},
+  {"http", false},
+  {"https", false},
   {"https://user@/", false},
   {"https://:443/", false},
   {"https://?q", false},
