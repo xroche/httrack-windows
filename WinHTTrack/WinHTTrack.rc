@@ -575,7 +575,7 @@ BEGIN
     LTEXT           "Maximum time overall (s)",IDC_STATIC_tempmax,16,115,129,8
     COMBOBOX        IDC_maxtime,151,115,59,54,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
     LTEXT           "s",IDC_STATIC,217,115,29,8
-    LTEXT           "Max transfer rate (B/s)",IDC_STATIC_ratemax,16,130,129,8
+    LTEXT           "Maximum transfer rate (B/s)",IDC_STATIC_ratemax,16,130,129,8
     COMBOBOX        IDC_maxrate,151,130,59,54,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
     LTEXT           "B/s",IDC_STATIC,217,130,29,8
     LTEXT           "Maximum connections per second",IDC_STATIC_maxconn,16,155,129,8

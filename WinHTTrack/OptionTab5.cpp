@@ -130,7 +130,7 @@ BOOL COptionTab5::OnInitDialog()
     SetDlgItemTextCP(this, IDC_infodepth,LANG(LANG_G32)); // "Profondeur maximale:");
     SetDlgItemTextCP(this, IDC_infodepth2,LANG(LANG_G32b));
     SetDlgItemTextCP(this, IDC_STATIC_maxconn,LANG_I64);
-    SetDlgItemTextCP(this, IDC_STATIC_pausebytes,LANG_I65); // Pause after downloading..
+    SetDlgItemTextCP(this, IDC_STATIC_pausebytes,LANG_I65); // Pause after downloading
     SetDlgItemTextCP(this, IDC_STATIC_maxlinks,LANG_I64b);
   }
 
