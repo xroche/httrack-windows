@@ -1583,8 +1583,11 @@ window.open("/slow", "o1", "width=420,height=360");
 var a = window.open("/slow", "o3", "width=420,height=360");
 if (a) a.document.write("<title>Written</title><p>written by the opener</p>");
 window.open("/to-data", "o2", "width=420,height=360");
-var b = window.open("/no-content", "o4", "width=420,height=360");
-if (b) b.document.write("<title>Fake</title><p>written by the opener</p>");
+var b = window.open("", "o4", "width=420,height=360");
+if (b) {{
+  b.document.write("<title>Fake</title><p>written by the opener</p>");
+  b.location.href = "/no-content";
+}}
 var c = window.open("", "o5", "width=420,height=360");
 if (c) c.document.write("<title>Blank written</title><p>written by the opener</p>");
 </script>""",
@@ -1743,10 +1746,8 @@ if (c) c.document.write("<title>Blank written</title><p>written by the opener</p
                 buf = ctypes.create_unicode_buffer(256)
                 user32.GetWindowTextW(h, buf, 256)
                 titles.append(buf.value)
-            check(
-                "/to-data" in srv.hits and "/no-content" in srv.hits,
-                "popup: the redirected and the empty popups were asked for",
-            )
+            check("/to-data" in srv.hits, "popup: the redirected popup was asked for")
+            check("/no-content" in srv.hits, "popup: the 204 popup was asked for")
             check(
                 "Slow" in titles and all(t == "Slow" for t in titles),
                 "popup: no window shows other than a web page: %r" % titles,
