@@ -60,6 +60,7 @@ Please visit our Website: http://www.httrack.com
 #include <WebView2EnvironmentOptions.h>
 
 #include "htsbrowserlogin.h"
+#include "popup-url.h"
 #ifdef HTS_BROWSER_LOGIN_TEST
 #include "htsbrowserlogin_test.h"
 #endif
@@ -2175,7 +2176,7 @@ static void watchBrowser(const std::shared_ptr<Session> &s) {
         LPWSTR uri = NULL;
 
         args->put_Handled(TRUE);
-        if (SUCCEEDED(args->get_Uri(&uri)) && uri != NULL)
+        if (SUCCEEDED(args->get_Uri(&uri)) && popupUrlAllowed(uri))
           sender->Navigate(uri);
         if (uri != NULL)
           CoTaskMemFree(uri);
