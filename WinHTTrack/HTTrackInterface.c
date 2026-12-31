@@ -42,6 +42,7 @@ Please visit our Website: http://www.httrack.com
 //#include "htsbase.h"
 
 #include "htsopt.h"
+#include "htsinternal.h"  /* S_ISREG */
 #include "HTTrackInterface.h"
 
 // Lecture d'une ligne (peut être unicode à priori)

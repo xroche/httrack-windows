@@ -40,6 +40,7 @@ extern "C" {
   //#include "htsbase.h"
   HTS_INLINE int fspc(FILE* fp,const char* type);
 }
+#include "htsinternal.h"  /* fconcat, CATBUFF_SIZE */
 
 #ifdef _DEBUG
 #define new DEBUG_NEW

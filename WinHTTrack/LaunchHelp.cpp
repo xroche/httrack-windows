@@ -30,6 +30,7 @@ Please visit our Website: http://www.httrack.com
 #include "stdafx.h"
 #include "LaunchHelp.h"
 #include "Shell.h"
+#include "htssafe.h"  /* freet, sprintfbuff */
 #include <shlwapi.h>
 
 /* Shared with WebHTTrack and Android; #win picks our screenshots. */

@@ -41,6 +41,7 @@ static char THIS_FILE[] = __FILE__;
 extern "C" {
   #include "HTTrackInterface.h"
 }
+#include "htsinternal.h"  /* fconcat, CATBUFF_SIZE */
 extern HICON httrack_icon;
 
 // Helper
