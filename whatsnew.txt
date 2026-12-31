@@ -1,0 +1,49 @@
+What's new in WinHTTrack Website Copier
+=======================================
+
+This file lists the changes to the Windows interface. The changes to the
+crawler itself are in history.txt.
+
+Next release
+------------
+
+Signing in to a site
+- A site that signs you in through a popup window, for example with a
+  Microsoft account, now opens that popup in its own window, so the sign-in
+  can finish.
+- When a site ends your session during a crawl, WinHTTrack asks you to log in
+  again and then goes on.
+
+New options
+- New controls for Clean URLs, Keep extensions, the WARC segment size, the
+  manifest, the events log and the file type check. A combination the crawler
+  refuses is greyed out.
+
+Safer options
+- A mirror with an unexpected option asks you first, and a dangerous option
+  is refused.
+- A bad URL or scan rule is named instead of starting the mirror.
+
+Fixes
+- A new project starts from the default options, not from the previous
+  project's.
+- The progress list skips the transfer you clicked, and the end panel lists
+  the links that failed.
+- A failed mirror is titled by its own end message, not "finished".
+- The Mirror and Ignore labels in the Link detected dialog were swapped.
+- A proxy address typed with its port moves the port to the Port box.
+- The Windows proxy is read per protocol.
+- An empty scheduled minute or second reads as 0, and an out-of-range one is
+  refused.
+- The URL capture stops cleanly when ABORT is clicked.
+- Option values that start with a dash are sent as they are.
+- The mail archive box is greyed out when single-file is on.
+- The error log opens first, and its tip shows only when it has entries.
+- Some English dialog texts now match the translations.
+
+For packagers
+- OpenSSL 3.5.10.
+- The third-party notices are installed with the program.
+- The language files come from the crawler's lang/ folder.
+- WinHTTrack checks at startup that it runs with the crawler library it was
+  built for.
