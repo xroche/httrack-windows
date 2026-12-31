@@ -105,6 +105,7 @@ Source: "{#PayloadDir}\*"; DestDir: "{app}"; Excludes: "*.pdb,*.iobj,*.ipdb,*.ex
 ; file_id.diz, none of which are in the tree any more.
 Source: "{#EngineDir}\httrack-doc.html"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "{#EngineDir}\history.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#GuiDir}\whatsnew.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#EngineDir}\license.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "{#EngineDir}\greetings.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "{#EngineDir}\COPYING"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
@@ -119,7 +120,8 @@ Type: files; Name: "{app}\*.pdb"
 
 [Run]
 Filename: "{app}\WinHTTrack.exe"; Description: "Launch WinHTTrack Website Copier"; Flags: nowait postinstall skipifsilent
-Filename: "{win}\notepad.exe"; Parameters: "{app}\history.txt"; WorkingDir: "{app}"; Description: "View history.txt file"; Flags: nowait postinstall skipifsilent
+; No Description: Inno's own translated "View whatsnew.txt" label, the same as HTTraQt's.
+Filename: "{app}\whatsnew.txt"; Flags: postinstall shellexec skipifsilent unchecked nowait
 
 [Icons]
 Name: "{group}\WinHTTrack Website Copier"; Filename: "{app}\WinHTTrack.exe"; Comment: "Launch WinHTTrack Website Copier"; WorkingDir: "{app}"
