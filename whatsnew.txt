@@ -8,11 +8,10 @@ Next release
 ------------
 
 Signing in to a site
-- A site that signs you in through a popup window, for example with a
-  Microsoft account, now opens that popup in its own window, so the sign-in
-  can finish.
-- When a site ends your session during a crawl, WinHTTrack asks you to log in
-  again and then goes on.
+- A site that signs you in through a popup window now opens that popup in
+  its own window, so the sign-in can finish.
+- If a site sends a saved browser login back to its login page during a
+  crawl, the mirror pauses so you can log in again.
 
 New options
 - New controls for Clean URLs, Keep extensions, the WARC segment size, the
@@ -20,25 +19,33 @@ New options
   refuses is greyed out.
 
 Safer options
-- A mirror with an unexpected option asks you first, and a dangerous option
-  is refused.
+- A mirror does not start when its addresses or scan rules hold an option
+  that WinHTTrack considers unsafe.
 - A bad URL or scan rule is named instead of starting the mirror.
+- When a mirror starts, WinHTTrack lists the HostAlias rules it cannot pass
+  to the crawler.
 
 Fixes
 - A new project starts from the default options, not from the previous
   project's.
 - The progress list skips the transfer you clicked, and the end panel lists
-  the links that failed.
+  the links whose transfer failed (404s are not listed).
+- A mirror that was given up on no longer disturbs the next one.
+- An option changed during a mirror tells you when it was lowered or
+  refused.
 - A failed mirror is titled by its own end message, not "finished".
-- The Mirror and Ignore labels in the Link detected dialog were swapped.
-- A proxy address typed with its port moves the port to the Port box.
+- In translated versions, the Mirror and Ignore labels in the Link detected
+  dialog were swapped. Its rows are no longer cut off in long languages.
+- A proxy login typed as login:password@host:port is no longer cut at its
+  first colon.
 - The Windows proxy is read per protocol.
 - An empty scheduled minute or second reads as 0, and an out-of-range one is
   refused.
 - The URL capture stops cleanly when ABORT is clicked.
 - Option values that start with a dash are sent as they are.
 - The mail archive box is greyed out when single-file is on.
-- The error log opens first, and its tip shows only when it has entries.
+- After errors, the error log opens first, and its tip shows only when it has
+  entries.
 - Some English dialog texts now match the translations.
 
 For packagers
