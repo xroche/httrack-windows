@@ -42,6 +42,7 @@ Please visit our Website: http://www.httrack.com
 extern "C" {
   #include "HTTrackInterface.h"
 }
+#include "htsinternal.h"  /* fconcat, CATBUFF_SIZE */
 
 #include "about.h"
 #include "InsertUrl.h"
