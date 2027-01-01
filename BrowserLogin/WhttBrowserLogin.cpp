@@ -61,6 +61,7 @@ Please visit our Website: http://www.httrack.com
 #include <WebView2EnvironmentOptions.h>
 
 #include "htsbrowserlogin.h"
+#include "memory-folder.h"
 #include "site-of.h"
 #ifdef HTS_BROWSER_LOGIN_TEST
 #include "htsbrowserlogin_test.h"
@@ -253,10 +254,13 @@ static bool g_quitSeen = false;
 static int g_quitCode = 0;
 static uint64_t g_nextId = 0;
 static unsigned g_memoryGen = 0; /* skips MEMORY browser folders still waiting for deletion */
+static wchar_t g_memoryRoot[MAX_PATH]; /* set once a MEMORY profile is used, for the exit delete */
 static TestConfig g_cfg;
 
 static std::map<uint64_t, std::shared_ptr<Session> > g_sessions;
 static std::map<std::wstring, std::shared_ptr<Env> > g_envs;
+/* MEMORY environments dropped while their browser runs: its exit frees the folder. */
+static std::vector<std::shared_ptr<Env> > g_retired;
 static std::map<std::wstring, std::shared_ptr<Keeper> > g_keepers;
 static std::map<std::string, uint64_t> g_wiping; /* profile key -> the wipe holding it */
 /* FRESH wipes waiting for the one running on their profile. */
@@ -480,6 +484,8 @@ static bool resolveProfile(const char *profile, int32_t mode, std::wstring *fold
 
     if (root.empty())
       return false;
+    if (root.size() < MAX_PATH)
+      wcscpy_s(g_memoryRoot, root.c_str());
     for (;;) {
       if (g_memoryGen == 0)
         swprintf_s(pid, L"\\memory-%lu", (unsigned long) GetCurrentProcessId());
@@ -583,7 +589,7 @@ static void processPending(void) {
   if (walk == INVALID_HANDLE_VALUE)
     return;
   do {
-    const unsigned long pid = wcstoul(found.cFileName + 7, NULL, 10);
+    const unsigned long pid = memoryFolderPid(found.cFileName);
 
     if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || pid == 0
         || pid == GetCurrentProcessId())
@@ -772,6 +778,45 @@ static bool wipeRunningIn(const Env *e, const std::wstring &lower) {
   return false;
 }
 
+/* Drops IT from g_envs. A MEMORY environment is kept until its browser exits, which is
+   when its folder can be deleted. */
+static std::map<std::wstring, std::shared_ptr<Env> >::iterator dropEnv(
+  std::map<std::wstring, std::shared_ptr<Env> >::iterator it) {
+  if (it->second->memory && it->second->env)
+    g_retired.push_back(it->second);
+  return g_envs.erase(it);
+}
+
+static void dropEnv(const std::wstring &lower) {
+  const auto it = g_envs.find(lower);
+
+  if (it != g_envs.end())
+    dropEnv(it);
+}
+
+/* Deletes the MEMORY browser FOLDER unless this process still uses it. A failure is left to
+   the next load's sweep. */
+static void removeIdleMemoryFolder(const std::wstring &folder) {
+  const std::wstring lower = lowerKey(folder);
+
+  if (g_envs.count(lower) != 0)
+    return;
+  for (const auto &k : g_keepers) {
+    if (lowerKey(k.second->folder) == lower)
+      return;
+  }
+  for (const auto &s : g_sessions) {
+    if (lowerKey(s.second->folder) == lower)
+      return;
+  }
+  for (const auto &r : g_retired) {
+    if (lowerKey(r->folder) == lower)
+      return;
+  }
+  if (removeTree(folder) && g_deferred.erase(lower) != 0)
+    savePending();
+}
+
 /* Drops every environment no session, keeper or read still uses, so the browser exits and
    lets go of the folder. */
 static void releaseUnusedEnvs(void) {
@@ -790,7 +835,7 @@ static void releaseUnusedEnvs(void) {
     if (used)
       ++it;
     else
-      it = g_envs.erase(it);
+      it = dropEnv(it);
   }
 }
 
@@ -811,12 +856,24 @@ static void watchEnv(const std::shared_ptr<Env> &e, const std::wstring &key) {
         const std::shared_ptr<Env> dead = weak.lock();
         const auto it = g_envs.find(key);
 
+        if (!dead)
+          return S_OK;
+
+        const auto retired = std::find(g_retired.begin(), g_retired.end(), dead);
+
+        if (retired != g_retired.end()) {
+          g_retired.erase(retired);
+          removeIdleMemoryFolder(dead->folder);
+          return S_OK;
+        }
         /* A replaced environment's exit says nothing about the new browser's wipes. */
-        if (!dead || it == g_envs.end() || it->second != dead)
+        if (it == g_envs.end() || it->second != dead)
           return S_OK;
         g_envs.erase(it);
         wipesDied("F:" + utf8Of(key.c_str()), dead->memory);
         releaseUnusedEnvs();
+        if (dead->memory)
+          removeIdleMemoryFolder(dead->folder);
         return S_OK;
       })
       .Get(),
@@ -919,7 +976,9 @@ static void dropKeeper(const std::shared_ptr<Keeper> &k) {
   const auto env = g_envs.find(lowerKey(k->folder));
 
   if (env != g_envs.end() && !env->second->creating)
-    g_envs.erase(env);
+    dropEnv(env);
+  else if (env == g_envs.end())
+    removeIdleMemoryFolder(k->folder); /* its browser exit came first */
 }
 
 /* Calls DONE once the MEMORY profile NAME has its keeper, true when it does. */
@@ -2151,7 +2210,7 @@ static void watchBrowser(const std::shared_ptr<Session> &s) {
           /* The next open() on this folder starts a new browser. */
           const auto it = g_envs.find(lowerKey(s->folder));
           if (it != g_envs.end() && !it->second->creating)
-            g_envs.erase(it);
+            dropEnv(it);
           if (s->mode == HTS_BL_PROFILE_MEMORY)
             g_keepers.erase(s->memName);
           browserGone(s, HTS_BL_RESULT_BROWSER_GONE);
@@ -3112,7 +3171,7 @@ static int32_t HTS_BL_CALL apiForget(const char *profile, int32_t profile_mode, 
     if (!shared) {
       /* Nobody keeps the browser now, and its exit handlers are about to go. */
       wipesDied(key, false);
-      g_envs.erase(lowerKey(folder));
+      dropEnv(lowerKey(folder));
       gone = deleteWithin(folder, wait_ms);
     }
   } else {
@@ -3150,6 +3209,29 @@ static void runPendingOnce(void) {
 
   if (InterlockedCompareExchange(&done, 1, 0) == 0)
     processPending();
+}
+
+/* Deletes this process's MEMORY browser folders, as far as the browser lets go of them. */
+static void removeOwnMemoryFolders(void) {
+  WIN32_FIND_DATAW found;
+  const std::wstring root = g_memoryRoot;
+  const HANDLE walk = FindFirstFileW((root + L"\\memory-*").c_str(), &found);
+
+  if (walk == INVALID_HANDLE_VALUE)
+    return;
+  do {
+    if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        && memoryFolderPid(found.cFileName) == GetCurrentProcessId())
+      removeTree(root + L"\\" + found.cFileName);
+  } while (FindNextFileW(walk, &found));
+  FindClose(walk);
+}
+
+/* Under the loader lock, so this waits on nothing. The next load sweeps what is left. */
+extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
+  if (reason == DLL_PROCESS_DETACH && g_memoryRoot[0] != L'\0')
+    removeOwnMemoryFolders();
+  return TRUE;
 }
 
 extern "C" const hts_browser_login_api *HTS_BL_CALL hts_browser_login_get(uint32_t abi) {

@@ -9,6 +9,7 @@ Usage: python browser-login-conformance.py DLL SERVER_DIR SHOT_DIR
 import ctypes
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -488,6 +489,22 @@ class Driver:
 
     def memory_folder(self):
         return os.path.join(self.own_root(), "memory-%d" % os.getpid())
+
+    def idle_memory_folders(self):
+        """This process's MEMORY browser folders that no forget() left pending."""
+        pending = os.path.join(self.own_root(), "pending-delete.txt")
+        listed = set()
+        if os.path.exists(pending):
+            with open(pending, encoding="utf-8") as f:
+                listed = {line.strip().lower() for line in f}
+        mine = re.compile(r"memory-%d(-[1-9][0-9]*)?$" % os.getpid())
+        root = self.own_root()
+        names = os.listdir(root) if os.path.isdir(root) else []
+        return [
+            os.path.join(root, n)
+            for n in names
+            if mine.match(n) and os.path.join(root, n).lower() not in listed
+        ]
 
     def kill_browsers(self):
         subprocess.run(
@@ -1247,8 +1264,13 @@ class Driver:
         sess = Session(base + "/protected", name, mode=MEMORY)
         r = self.api.run(ctypes.byref(sess.req))
         check(r == DONE_BUTTON, "keeper: login (got %d)" % r)
+        check(self.idle_memory_folders(), "keeper: its browser folder is on disk")
         self.kill_browsers()
-        pump_until(lambda: False, 5)
+        check(
+            pump_until(lambda: not self.idle_memory_folders(), 30),
+            "keeper gone: its browser folder is deleted once the browser exits: %r"
+            % self.idle_memory_folders(),
+        )
         r, _got = self.read_cookies(name, MEMORY)
         check(r == OK, "keeper gone: cookies() is OK (got %d)" % r)
         self.configure()
