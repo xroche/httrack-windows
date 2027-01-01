@@ -490,6 +490,13 @@ class Driver:
     def memory_folder(self):
         return os.path.join(self.own_root(), "memory-%d" % os.getpid())
 
+    def own_memory_folders(self):
+        """This process's MEMORY browser folders."""
+        mine = re.compile(r"memory-%d(-[1-9][0-9]*)?$" % os.getpid())
+        root = self.own_root()
+        names = os.listdir(root) if os.path.isdir(root) else []
+        return [os.path.join(root, n) for n in names if mine.match(n)]
+
     def idle_memory_folders(self):
         """This process's MEMORY browser folders that no forget() left pending."""
         pending = os.path.join(self.own_root(), "pending-delete.txt")
@@ -497,14 +504,7 @@ class Driver:
         if os.path.exists(pending):
             with open(pending, encoding="utf-8") as f:
                 listed = {line.strip().lower() for line in f}
-        mine = re.compile(r"memory-%d(-[1-9][0-9]*)?$" % os.getpid())
-        root = self.own_root()
-        names = os.listdir(root) if os.path.isdir(root) else []
-        return [
-            os.path.join(root, n)
-            for n in names
-            if mine.match(n) and os.path.join(root, n).lower() not in listed
-        ]
+        return [d for d in self.own_memory_folders() if d.lower() not in listed]
 
     def kill_browsers(self):
         subprocess.run(
@@ -1249,7 +1249,18 @@ class Driver:
             pump_until(lambda: False, 1)
             leaked = self.scan(self.own_root(), [str(marker)])
         check(marker and not leaked, "MEMORY: the storage marker never reaches disk")
-        n = self.forget_memory(name, "forget(MEMORY)")
+        check(self.own_memory_folders(), "MEMORY: its browser folder is on disk")
+        n = len(self.tracer.events)
+        r = self.api.forget(name.encode(), MEMORY, 10000)
+        self.memory_names.discard(name)
+        # The DLL keeps the environment until its browser exits, and that must not
+        # hold the browser: no kill here, and OK rather than DEFERRED.
+        check(r == OK, "forget(MEMORY): OK with no browser killed (got %d)" % r)
+        check(
+            pump_until(lambda: not self.own_memory_folders(), 30),
+            "forget(MEMORY): no browser folder of this process is left: %r"
+            % self.own_memory_folders(),
+        )
         check(self.destroyed_after(n, name), "trace: PROFILE_DESTROYED %s" % name)
         r, got = self.read_cookies(name, MEMORY)
         check(r == OK and not got, "MEMORY: nothing left after forget()")

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build and run tools/memory-folder-test.cpp, check that the DLL deletes its MEMORY
-browser folders when it stops using them, and prove both checks fail when the code is
+browser folders when their browser exits, and prove both checks fail when the code is
 broken."""
 import os
 import re
@@ -82,23 +82,19 @@ WIRING = (
         r"if \(lowerKey\(s\.second->folder\) == lower\)\s*return;\s*\}"
         r"\s*for \(const auto &r : g_retired\) \{\s*"
         r"if \(lowerKey\(r->folder\) == lower\)\s*return;\s*\}"
-        r"\s*if \(removeTree\(folder\) && g_deferred\.erase\(lower\) != 0\)"
+        r"\s*const DWORD attr = GetFileAttributesW\(folder\.c_str\(\)\);",
+    ),
+    (
+        "the next load never follows a junction named memory-N",
+        r"\|\| \(found\.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT\)"
+        r" \|\| pid == 0",
+    ),
+    (
+        "the idle delete never follows a junction",
+        r"if \(attr != INVALID_FILE_ATTRIBUTES && "
+        r"\(attr & FILE_ATTRIBUTE_REPARSE_POINT\)\)\s*return;\s*"
+        r"if \(removeTree\(folder\) && g_deferred\.erase\(lower\) != 0\)"
         r"\s*savePending\(\);",
-    ),
-    (
-        "a MEMORY profile records the root the exit delete walks",
-        r"if \(root\.size\(\) < MAX_PATH\)\s*"
-        r"wcscpy_s\(g_memoryRoot, root\.c_str\(\)\);",
-    ),
-    (
-        "the DLL deletes its MEMORY folders at process exit",
-        r"if \(reason == DLL_PROCESS_DETACH && g_memoryRoot\[0\] != L'\\0'\)"
-        r"\s*removeOwnMemoryFolders\(\);",
-    ),
-    (
-        "the exit delete takes only this process's folders",
-        r"&& memoryFolderPid\(found\.cFileName\) == GetCurrentProcessId\(\)\)"
-        r"\s*removeTree\(",
     ),
     (
         "the next load sweeps by the same parser",
@@ -151,7 +147,8 @@ def main():
         ),
         (
             "no delete when the browser exit came before the keeper's",
-            r"else if \(env == g_envs\.end\(\)\)\s*removeIdleMemoryFolder\(k->folder\);",
+            r"else if \(env == g_envs\.end\(\)\)"
+            r"\s*removeIdleMemoryFolder\(k->folder\);",
             "",
         ),
         (
@@ -165,24 +162,30 @@ def main():
             ";",
         ),
         (
+            "a junction followed by the sweep",
+            r"\s*\|\| \(found\.dwFileAttributes " r"& FILE_ATTRIBUTE_REPARSE_POINT\)",
+            "",
+        ),
+        (
+            "a junction followed by the idle delete",
+            r"if \(attr != INVALID_FILE_ATTRIBUTES && "
+            r"\(attr & FILE_ATTRIBUTE_REPARSE_POINT\)\)\s*return;",
+            "",
+        ),
+        (
+            "a folder deleted under a retired browser",
+            r"if \(lowerKey\(r->folder\) == lower\)\s*return;",
+            ";",
+        ),
+        (
+            "a folder deleted under a live environment",
+            r"if \(g_envs\.count\(lower\) != 0\)\s*return;",
+            ";",
+        ),
+        (
             "a folder deleted under a live keeper",
             r"if \(lowerKey\(k\.second->folder\) == lower\)",
             "if (false)",
-        ),
-        (
-            "no delete at process exit",
-            r"\s*removeOwnMemoryFolders\(\);\s*return TRUE;",
-            "\n  return TRUE;",
-        ),
-        (
-            "every process's folder deleted at exit",
-            r"\s*&& memoryFolderPid\(found\.cFileName\) == GetCurrentProcessId\(\)\)",
-            ")",
-        ),
-        (
-            "no root recorded",
-            r"wcscpy_s\(g_memoryRoot, root\.c_str\(\)\);",
-            ";",
         ),
     )
     for name, pattern, repl in wiring_mutants:

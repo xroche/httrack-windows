@@ -254,7 +254,6 @@ static bool g_quitSeen = false;
 static int g_quitCode = 0;
 static uint64_t g_nextId = 0;
 static unsigned g_memoryGen = 0; /* skips MEMORY browser folders still waiting for deletion */
-static wchar_t g_memoryRoot[MAX_PATH]; /* set once a MEMORY profile is used, for the exit delete */
 static TestConfig g_cfg;
 
 static std::map<uint64_t, std::shared_ptr<Session> > g_sessions;
@@ -484,8 +483,6 @@ static bool resolveProfile(const char *profile, int32_t mode, std::wstring *fold
 
     if (root.empty())
       return false;
-    if (root.size() < MAX_PATH)
-      wcscpy_s(g_memoryRoot, root.c_str());
     for (;;) {
       if (g_memoryGen == 0)
         swprintf_s(pid, L"\\memory-%lu", (unsigned long) GetCurrentProcessId());
@@ -591,7 +588,8 @@ static void processPending(void) {
   do {
     const unsigned long pid = memoryFolderPid(found.cFileName);
 
-    if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || pid == 0
+    if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        || (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) || pid == 0
         || pid == GetCurrentProcessId())
       continue;
 
@@ -813,6 +811,11 @@ static void removeIdleMemoryFolder(const std::wstring &folder) {
     if (lowerKey(r->folder) == lower)
       return;
   }
+  /* removeTree() would delete a junction's target. */
+  const DWORD attr = GetFileAttributesW(folder.c_str());
+
+  if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT))
+    return;
   if (removeTree(folder) && g_deferred.erase(lower) != 0)
     savePending();
 }
@@ -3209,29 +3212,6 @@ static void runPendingOnce(void) {
 
   if (InterlockedCompareExchange(&done, 1, 0) == 0)
     processPending();
-}
-
-/* Deletes this process's MEMORY browser folders, as far as the browser lets go of them. */
-static void removeOwnMemoryFolders(void) {
-  WIN32_FIND_DATAW found;
-  const std::wstring root = g_memoryRoot;
-  const HANDLE walk = FindFirstFileW((root + L"\\memory-*").c_str(), &found);
-
-  if (walk == INVALID_HANDLE_VALUE)
-    return;
-  do {
-    if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-        && memoryFolderPid(found.cFileName) == GetCurrentProcessId())
-      removeTree(root + L"\\" + found.cFileName);
-  } while (FindNextFileW(walk, &found));
-  FindClose(walk);
-}
-
-/* Under the loader lock, so this waits on nothing. The next load sweeps what is left. */
-extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
-  if (reason == DLL_PROCESS_DETACH && g_memoryRoot[0] != L'\0')
-    removeOwnMemoryFolders();
-  return TRUE;
 }
 
 extern "C" const hts_browser_login_api *HTS_BL_CALL hts_browser_login_get(uint32_t abi) {
