@@ -94,19 +94,25 @@ WIRING = (
         "a certificate error cancels the load",
         r"if \(SUCCEEDED\(webview->QueryInterface\(IID_PPV_ARGS\(&webview14\)\)\)\)\s*"
         r"webview14->add_ServerCertificateErrorDetected\(\s*Callback<[^>]*>\(\s*"
-        r"\[\]\([^)]*\)\s*-> HRESULT \{\s*args->put_Action\("
-        r"COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL\);\s*return S_OK;",
+        r"\[id\]\([^)]*\)\s*-> HRESULT \{[^}]*?args->put_Action\("
+        r"COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL\);",
+    ),
+    (
+        "a cancelled certificate error is reported to the session",
+        r"ERROR_ACTION_CANCEL\);\s*if \(s && s->state == Session::Open[^{]*"
+        r"isCertError\(error, &reason\)[^{]*\{[^}]*"
+        r'pushInfo\(s, "tls-error", host \+ " " \+ reason\);\s*\}\s*return S_OK;',
     ),
     (
         "the login browser refuses downloads, permissions and certificate errors",
         r"static void watchBrowser\(const std::shared_ptr<Session> &s\) \{\s*"
         r"const hts_browser_login_id id = s->id;\s*EventRegistrationToken token;\s*"
-        r"refuseExtras\(s->webview\.Get\(\)\);",
+        r"refuseExtras\(s->webview\.Get\(\), id\);",
     ),
     (
         "a popup refuses downloads, permissions and certificate errors",
         r"static void watchPopup\([^)]*\) \{\s*const std::weak_ptr<Popup> weak = p;\s*"
-        r"EventRegistrationToken token;\s*refuseExtras\(p->webview\.Get\(\)\);",
+        r"EventRegistrationToken token;\s*refuseExtras\(p->webview\.Get\(\), p->session\);",
     ),
 )
 
@@ -247,13 +253,18 @@ def main():
         ),
         (
             "the login browser without refuseExtras()",
-            r"\n\s*refuseExtras\(s->webview\.Get\(\)\);",
+            r"\n\s*refuseExtras\(s->webview\.Get\(\), id\);",
             "",
         ),
         (
             "a popup without refuseExtras()",
-            r"\n\s*refuseExtras\(p->webview\.Get\(\)\);",
+            r"\n\s*refuseExtras\(p->webview\.Get\(\), p->session\);",
             "",
+        ),
+        (
+            "a cancelled certificate error left unreported",
+            r'(ERROR_ACTION_CANCEL\);[^}]*?)pushInfo\(s, "tls-error", host \+ " " \+ reason\);',
+            r"\1",
         ),
         (
             "a second permission handler that allows",
