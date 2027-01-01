@@ -151,6 +151,7 @@
 
   <ItemGroup>
     <ClCompile Include="WhttBrowserLogin.cpp" />
+    <ClInclude Include="pending-delete.h" />
     <ClInclude Include="site-of.h" />
   </ItemGroup>
 
