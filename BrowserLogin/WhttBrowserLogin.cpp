@@ -2205,12 +2205,61 @@ static void navigateStart(const std::shared_ptr<Session> &s) {
     s->webview->Navigate(wideOf(s->url).c_str());
 }
 
+/* The window only signs in: it saves no download, grants no permission and lets no
+   certificate error through. A cancelled certificate error is reported to session ID. */
+static void refuseExtras(ICoreWebView2 *webview, hts_browser_login_id id) {
+  ComPtr<ICoreWebView2_4> webview4;
+  ComPtr<ICoreWebView2_14> webview14;
+  EventRegistrationToken token;
+
+  if (SUCCEEDED(webview->QueryInterface(IID_PPV_ARGS(&webview4))))
+    webview4->add_DownloadStarting(
+      Callback<ICoreWebView2DownloadStartingEventHandler>(
+        [](ICoreWebView2 *, ICoreWebView2DownloadStartingEventArgs *args) -> HRESULT {
+          args->put_Cancel(TRUE);
+          return S_OK;
+        })
+        .Get(),
+      &token);
+  webview->add_PermissionRequested(
+    Callback<ICoreWebView2PermissionRequestedEventHandler>(
+      [](ICoreWebView2 *, ICoreWebView2PermissionRequestedEventArgs *args) -> HRESULT {
+        args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
+        return S_OK;
+      })
+      .Get(),
+    &token);
+  if (SUCCEEDED(webview->QueryInterface(IID_PPV_ARGS(&webview14))))
+    webview14->add_ServerCertificateErrorDetected(
+      Callback<ICoreWebView2ServerCertificateErrorDetectedEventHandler>(
+        [id](ICoreWebView2 *, ICoreWebView2ServerCertificateErrorDetectedEventArgs *args)
+          -> HRESULT {
+          const std::shared_ptr<Session> s = findSession(id);
+          COREWEBVIEW2_WEB_ERROR_STATUS error = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+          LPWSTR uri = NULL;
+          const char *reason = NULL;
+
+          args->put_Action(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL);
+          if (s && s->state == Session::Open && SUCCEEDED(args->get_ErrorStatus(&error))
+              && isCertError(error, &reason) && SUCCEEDED(args->get_RequestUri(&uri))) {
+            const std::string host = hostOf(siteOf(takeString(uri)));
+
+            setStatus(s.get(), textOf(s.get(), HTS_BL_TEXT_TLS_ERROR) + " " + host + " " + reason);
+            pushInfo(s, "tls-error", host + " " + reason);
+          }
+          return S_OK;
+        })
+        .Get(),
+      &token);
+}
+
 static void watchNewWindow(hts_browser_login_id id, ICoreWebView2 *webview, HWND owner);
 
 static void watchBrowser(const std::shared_ptr<Session> &s) {
   const hts_browser_login_id id = s->id;
   EventRegistrationToken token;
 
+  refuseExtras(s->webview.Get(), id);
   s->controller->add_MoveFocusRequested(
     Callback<ICoreWebView2MoveFocusRequestedEventHandler>(
       [id](ICoreWebView2Controller *, ICoreWebView2MoveFocusRequestedEventArgs *args) -> HRESULT {
@@ -2488,6 +2537,7 @@ static void watchPopup(hts_browser_login_id id, const std::shared_ptr<Popup> &p)
   const std::weak_ptr<Popup> weak = p;
   EventRegistrationToken token;
 
+  refuseExtras(p->webview.Get(), p->session);
   p->webview->add_NavigationStarting(
     Callback<ICoreWebView2NavigationStartingEventHandler>(
       [id, weak](ICoreWebView2 *, ICoreWebView2NavigationStartingEventArgs *args) -> HRESULT {
