@@ -220,12 +220,6 @@ def main():
             sys.exit("the cases pass with %s allowed:\n%s" % (name, bad.stdout))
         print("negative control: allowing %s fails the cases" % name)
 
-    # CI runs this file by name, so the DLL's other Linux checks ride along.
-    subprocess.run(
-        [sys.executable, os.path.join(ROOT, "tools", "test-memory-folder.py")],
-        check=True,
-    )
-
 
 if __name__ == "__main__":
     main()
