@@ -589,8 +589,12 @@ static void processPending(void) {
 
       const std::wstring dir = wideOf(all.substr(start, end - start));
 
-      if (pendingMayDelete(dir, ownRoot(), hasDeleteMark(dir), isReparse(dir))
-          && !removeTree(dir)) {
+      if (!pendingMayDelete(dir, ownRoot(), hasDeleteMark(dir), isReparse(dir))) {
+        /* The host's trace is not set yet at load, so this is the only log there is. */
+        if (!dir.empty())
+          OutputDebugStringW((L"WhttBrowserLogin: not deleting queued folder " + dir + L"\n")
+                               .c_str());
+      } else if (!removeTree(dir)) {
         markForDelete(dir);
         g_deferred[lowerKey(dir)] = dir;
       }

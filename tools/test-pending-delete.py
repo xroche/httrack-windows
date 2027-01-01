@@ -60,9 +60,9 @@ def wiring_error(dll):
     if pending is None:
         return "processPending() is still there"
     if not re.search(
-        r"if \(pendingMayDelete\(dir, ownRoot\(\), hasDeleteMark\(dir\), "
-        r"isReparse\(dir\)\)\s*&& !removeTree\(dir\)\) \{\s*markForDelete\(dir\);"
-        r"\s*g_deferred\[lowerKey\(dir\)\] = dir;",
+        r"if \(!pendingMayDelete\(dir, ownRoot\(\), hasDeleteMark\(dir\), "
+        r"isReparse\(dir\)\)\) \{[^{}]*\} else if \(!removeTree\(dir\)\) \{"
+        r"\s*markForDelete\(dir\);\s*g_deferred\[lowerKey\(dir\)\] = dir;",
         pending,
     ):
         return "a queued line is deleted only once pendingMayDelete() allows it"
@@ -78,6 +78,12 @@ def wiring_error(dll):
         r"if \(!gone\) \{\s*markForDelete\(folder\);\s*g_deferred\[", forget
     ):
         return "forget() marks every folder it queues"
+    for name in ("markForDelete", "hasDeleteMark"):
+        body = body_of(dll, name)
+        if body is None or len(re.findall(r'L"\\\\" WHTT_DELETE_MARK\)', body)) != 1:
+            return "%s() names the file WHTT_DELETE_MARK names" % name
+    if len(re.findall(r"httrack-delete-me", dll)) != 0:
+        return "the DLL spells the mark only through WHTT_DELETE_MARK"
     still = body_of(dll, "stillDeferred")
     if still is None or not re.search(
         r"if \(!removeTree\(it->second\)\) \{\s*markForDelete\(it->second\);", still
@@ -98,8 +104,8 @@ def main():
     wiring_mutants = (
         (
             "a queued line deleted with no check",
-            r"if \(pendingMayDelete\([^\n]*\n\s*&& !removeTree\(dir\)\)",
-            "if (!removeTree(dir))",
+            r"if \(!pendingMayDelete\([^\n]*\) \{",
+            "if (false) {",
         ),
         (
             "every line taken as marked",
@@ -108,13 +114,23 @@ def main():
         ),
         (
             "a junction followed",
-            r"isReparse\(dir\)\)\s*&&",
-            "false) &&",
+            r"isReparse\(dir\)\)\)",
+            "false))",
         ),
         (
             "a second delete of the queued line",
             r"(\n\s*markForDelete\(dir\);)",
             r"\n        removeTree(dir);\1",
+        ),
+        (
+            "the mark written under another name",
+            r"(markForDelete\(const std::wstring &folder\) \{[^}]*?)WHTT_DELETE_MARK",
+            r'\1L"delete-me.txt"',
+        ),
+        (
+            "the mark read under another name",
+            r"(hasDeleteMark\(const std::wstring &dir\) \{[^}]*?)WHTT_DELETE_MARK",
+            r'\1L"delete-me.txt"',
         ),
         (
             "forget() queuing an unmarked folder",
