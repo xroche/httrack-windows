@@ -219,11 +219,6 @@ def main():
         if bad.returncode == 0 or not all(w in bad.stdout for w in wants):
             sys.exit("the cases pass with %s allowed:\n%s" % (name, bad.stdout))
         print("negative control: allowing %s fails the cases" % name)
-    # The DLL's other pure header: CI has no step of its own for it yet.
-    subprocess.run(
-        [sys.executable, os.path.join(ROOT, "tools", "test-pending-delete.py")],
-        check=True,
-    )
 
 
 if __name__ == "__main__":

@@ -100,6 +100,8 @@ jobs:
         run: python3 tools/test-browser-login-paths.py --engine engine
       - name: Which popup addresses the WebView2 login window loads
         run: python3 tools/test-popup-url.py
+      - name: Which pending-delete lines a login may act on
+        run: python3 tools/test-pending-delete.py
       # Resolves all 30 catalogs through the shipped loader, which --selftest cannot, then
       # breaks one of its ordering rules at a time to prove the run notices.
       - name: Every catalog string resolves, and a broken loader rule reds
