@@ -1378,6 +1378,45 @@ class Driver:
             time.sleep(1)
         check(not os.path.exists(folder), "the next load deletes the deferred folder")
 
+    def forged_pending(self):
+        """A load deletes no queued folder that forget() did not mark, and never one
+        through a junction."""
+        canary = os.path.join(self.tmp, "canary")
+        target = os.path.join(self.tmp, "canary-target")
+        link = os.path.join(self.tmp, "canary-link")
+        for folder in (canary, target):
+            os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, "keep.txt"), "w") as f:
+                f.write("x")
+        with open(os.path.join(target, "httrack-delete-me.txt"), "w") as f:
+            f.write("")
+        subprocess.run(["cmd", "/c", "mklink", "/J", link, target], capture_output=True)
+        check(os.path.isdir(link), "forged: made a junction")
+        pending = os.path.join(self.own_root(), "pending-delete.txt")
+        os.makedirs(self.own_root(), exist_ok=True)
+        with open(pending, "a", encoding="utf-8") as f:
+            f.write("%s\n%s\n" % (canary, link))
+        load = "import ctypes, sys; ctypes.CDLL(sys.argv[1]).hts_browser_login_get(%d)"
+        subprocess.run([sys.executable, "-c", load % ABI, self.dll_path])
+        check(
+            os.path.exists(os.path.join(canary, "keep.txt")),
+            "forged: an unmarked queued folder survives a load",
+        )
+        check(
+            os.path.exists(os.path.join(target, "keep.txt")),
+            "forged: a load deletes nothing through a junction",
+        )
+        listed = ""
+        if os.path.exists(pending):
+            with open(pending, encoding="utf-8") as f:
+                listed = f.read().lower()
+        check(
+            canary.lower() not in listed and link.lower() not in listed,
+            "forged: a load drops the lines it refused",
+        )
+        if os.path.isdir(link):
+            os.rmdir(link)
+
     def clear_discard(self, profile):
         """A session discarded during its own Clear keeps the profile locked until the
         wipe completes, and the wipe traces nothing for the ended session."""
@@ -1892,6 +1931,7 @@ if (c) c.document.write("<title>Blank written</title><p>written by the opener</p
             ("fresh-twice", lambda: self.fresh_twice(os.path.join(self.tmp, "f2"))),
             ("fresh-closed", lambda: self.fresh_closed(os.path.join(self.tmp, "fc"))),
             ("deferred", self.deferred),
+            ("forged", self.forged_pending),
             ("pinned", self.pinned),
         ]
         for name, step in steps:
