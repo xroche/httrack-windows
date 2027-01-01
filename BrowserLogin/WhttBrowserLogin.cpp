@@ -61,6 +61,7 @@ Please visit our Website: http://www.httrack.com
 #include <WebView2EnvironmentOptions.h>
 
 #include "htsbrowserlogin.h"
+#include "pending-delete.h"
 #include "site-of.h"
 #ifdef HTS_BROWSER_LOGIN_TEST
 #include "htsbrowserlogin_test.h"
@@ -521,6 +522,25 @@ static std::wstring pendingFile(void) {
   return root.empty() ? root : root + L"\\pending-delete.txt";
 }
 
+/* Leaves the mark in FOLDER that lets a later load delete it. */
+static void markForDelete(const std::wstring &folder) {
+  const HANDLE h = CreateFileW((folder + L"\\" WHTT_DELETE_MARK).c_str(), GENERIC_WRITE, 0, NULL,
+                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+
+  if (h != INVALID_HANDLE_VALUE)
+    CloseHandle(h);
+}
+
+static bool hasDeleteMark(const std::wstring &dir) {
+  const DWORD attr = GetFileAttributesW((dir + L"\\" WHTT_DELETE_MARK).c_str());
+  return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+static bool isReparse(const std::wstring &dir) {
+  const DWORD attr = GetFileAttributesW(dir.c_str());
+  return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+}
+
 static void savePending(void) {
   const std::wstring file = pendingFile();
 
@@ -544,7 +564,7 @@ static void savePending(void) {
 }
 
 /* Runs once per load, before any call is served: retries every folder an earlier
-   forget() left, and sweeps the MEMORY browser folders of processes that are gone. */
+   forget() left and marked, and sweeps the MEMORY browser folders of dead processes. */
 static void processPending(void) {
   const std::wstring file = pendingFile();
   FILE *f = NULL;
@@ -569,8 +589,11 @@ static void processPending(void) {
 
       const std::wstring dir = wideOf(all.substr(start, end - start));
 
-      if (!dir.empty() && !removeTree(dir))
+      if (pendingMayDelete(dir, ownRoot(), hasDeleteMark(dir), isReparse(dir))
+          && !removeTree(dir)) {
+        markForDelete(dir);
         g_deferred[lowerKey(dir)] = dir;
+      }
       start = end + 1;
     }
     savePending();
@@ -609,8 +632,10 @@ static bool stillDeferred(const std::wstring &folder) {
 
   if (it == g_deferred.end())
     return false;
-  if (!removeTree(it->second))
+  if (!removeTree(it->second)) {
+    markForDelete(it->second);
     return true;
+  }
   g_deferred.erase(it);
   savePending();
   return false;
@@ -3124,6 +3149,7 @@ static int32_t HTS_BL_CALL apiForget(const char *profile, int32_t profile_mode, 
       trace(0, BL_EV_PROFILE_DESTROYED, std::string(), 0, profile != NULL ? profile : "");
   }
   if (!gone) {
+    markForDelete(folder);
     g_deferred[lowerKey(folder)] = folder;
     savePending();
     g_forgotHere.insert(lowerKey(folder));
