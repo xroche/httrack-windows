@@ -9,7 +9,9 @@ Usage: python browser-login-conformance.py DLL SERVER_DIR SHOT_DIR
 import ctypes
 import json
 import os
+import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -1833,6 +1835,189 @@ if (c) c.document.write("<title>Blank written</title><p>written by the opener</p
             srv.shutdown()
             self.configure()
 
+    def refusal_server(self, name, scheme="http", cert=None):
+        """Pages that try to download, ask for permissions or load over a bad
+        certificate. A page reports what it got by going to /done/<result>."""
+        pages = {
+            "/download": """<title>Download</title><script>
+location.href = "/file";
+setTimeout(function () {{ location.href = "/done/download"; }}, 3000);
+</script>""",
+            "/popup-download": """<title>Popup download</title><script>
+window.open("{other}/file", "d1", "width=420,height=360");
+setTimeout(function () {{ location.href = "/done/popup-download"; }}, 3000);
+</script>""",
+            "/permissions": """<title>Permissions</title><script>
+function go(geo) {{
+  Notification.requestPermission().then(function (n) {{
+    location.href = "/done/geo-" + geo + "-notify-" + n;
+  }});
+}}
+navigator.geolocation.getCurrentPosition(function () {{ go("granted"); }},
+  function (e) {{ go(e.code); }});
+</script>""",
+            "/popup-permissions": """<title>Popup permissions</title><script>
+window.open("{other}/ask-geo", "g1", "width=420,height=360");
+window.addEventListener("message", function (e) {{
+  location.href = "/done/popup-geo-" + e.data;
+}});
+</script>""",
+            "/ask-geo": """<title>Ask</title><script>
+navigator.geolocation.getCurrentPosition(
+  function () {{ window.opener.postMessage("granted", "*"); }},
+  function (e) {{ window.opener.postMessage(String(e.code), "*"); }});
+</script>""",
+            "/cert": "<title>Cert</title><p>served over a bad certificate</p>",
+        }
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                port = self.server.server_address[1]
+                path = self.path.split("?")[0]
+                self.server.hits.add(path)
+                if path == "/file":
+                    body = b"not for the login window\n" * 64
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header(
+                        "Content-Disposition", 'attachment; filename="%s"' % name
+                    )
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                html = (
+                    "<title>done</title>"
+                    if path.startswith("/done/")
+                    else pages.get(path)
+                )
+                if html is None:
+                    self.send_error(404)
+                    return
+                body = html.format(other="http://localhost:%d" % port).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        srv.daemon_threads = True
+        srv.hits = set()
+        if scheme == "https":
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(*cert)
+            srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        return srv
+
+    def downloads_folder(self):
+        guid = (ctypes.c_ubyte * 16)(
+            *bytes.fromhex("90e24d373f126545916439c4925e467b")
+        )  # FOLDERID_Downloads
+        path = ctypes.c_wchar_p()
+        shell32 = ctypes.windll.shell32
+        shell32.SHGetKnownFolderPath.argtypes = [P, U32, P, P]
+        if shell32.SHGetKnownFolderPath(
+            ctypes.byref(guid), 0, None, ctypes.byref(path)
+        ):
+            return os.path.join(os.path.expanduser("~"), "Downloads")
+        folder = path.value
+        ctypes.windll.ole32.CoTaskMemFree(path)
+        return folder
+
+    def bad_cert(self):
+        """A self-signed key and certificate the test pin does not cover, or None."""
+        tool = shutil.which("openssl") or r"C:\Program Files\Git\usr\bin\openssl.exe"
+        if not os.path.exists(tool):
+            return None
+        key = os.path.join(self.tmp, "bad-key.pem")
+        cert = os.path.join(self.tmp, "bad-cert.pem")
+        made = subprocess.run(
+            [tool, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"]
+            + ["-subj", "/CN=127.0.0.1", "-keyout", key, "-out", cert],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return (cert, key) if made.returncode == 0 else None
+
+    def refusals(self, profile):
+        """The login window saves no download, grants no permission and loads no
+        page over a bad certificate, in the login window and in its popups."""
+        name = "bl-refused-%d.bin" % os.getpid()
+        downloads = self.downloads_folder()
+
+        def saved():
+            try:
+                return [f for f in os.listdir(downloads) if f.startswith(name)]
+            except OSError:
+                return []
+
+        srv = self.refusal_server(name)
+        try:
+            for page in ("/download", "/popup-download"):
+                srv.hits.discard("/file")
+                sess, base = self.run_until_done(srv, page, profile)
+                check(
+                    sess.info.get("final-url") == base + "/done" + page,
+                    "refusals: %s: the page stays usable: %r"
+                    % (page, sess.info.get("final-url")),
+                )
+                check(
+                    "/file" in srv.hits, "refusals: %s: the file was asked for" % page
+                )
+                pump_until(lambda: False, 1)
+                check(
+                    not saved(),
+                    "refusals: %s: nothing lands in %s: %r"
+                    % (page, downloads, saved()),
+                )
+            check(not self.popup_windows(), "refusals: no download popup stays open")
+
+            sess, base = self.run_until_done(srv, "/permissions", profile)
+            got = sess.info.get("final-url", "")
+            # 1 is PERMISSION_DENIED; a prompt left up never reaches /done/.
+            check(
+                got.startswith(base + "/done/geo-1-"),
+                "refusals: geolocation is denied: %r" % got,
+            )
+            check(
+                got.startswith(base + "/done/") and not got.endswith("-granted"),
+                "refusals: notifications are not granted: %r" % got,
+            )
+            sess, base = self.run_until_done(srv, "/popup-permissions", profile)
+            check(
+                sess.info.get("final-url") == base + "/done/popup-geo-1",
+                "refusals: a popup's geolocation is denied: %r"
+                % sess.info.get("final-url"),
+            )
+        finally:
+            srv.shutdown()
+            self.configure()
+
+        cert = self.bad_cert()
+        if cert is None:
+            print("skip refusals: no openssl to make an untrusted certificate")
+            return
+        srv = self.refusal_server(name, "https", cert)
+        try:
+            url = "https://127.0.0.1:%d/cert" % srv.server_address[1]
+            sess = Session(url, profile)
+            self.open(sess)
+            check(
+                pump_until(lambda: "tls-error" in sess.info, 30),
+                "refusals: a bad certificate is reported: %r" % sess.info,
+            )
+            check(not srv.hits, "refusals: nothing is asked over a bad certificate")
+            self.api.close(sess.id, HARVEST)
+            check(self.wait_end(sess, 30), "refusals: the certificate session ends")
+        finally:
+            srv.shutdown()
+
     def run(self):
         profile = os.path.join(self.tmp, "keep")
         steps = [
@@ -1848,6 +2033,7 @@ if (c) c.document.write("<title>Blank written</title><p>written by the opener</p
             ("crash", lambda: self.crash(os.path.join(self.tmp, "crash"))),
             ("fresh", lambda: self.fresh(profile)),
             ("popups", lambda: self.popups(os.path.join(self.tmp, "popups"))),
+            ("refusals", lambda: self.refusals(os.path.join(self.tmp, "refuse"))),
             ("null-profile", self.null_profile),
             ("memory", self.memory),
             ("memory-keeper", self.memory_keeper_gone),

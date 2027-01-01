@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Build and run tools/popup-url-test.cpp, check that the WebView2 popup code
-calls the predicate it tests, and prove both checks fail when the code is broken."""
+calls the predicate it tests and that every login browser refuses downloads,
+permissions and certificate errors, and prove the checks fail when the code is broken.
+"""
 import os
 import re
 import shutil
@@ -76,6 +78,36 @@ WIRING = (
         "a popup is watched before it loads its first address",
         r"watchPopup\(id, p\);\s*if \(FAILED\(args->put_NewWindow\(",
     ),
+    (
+        "a download is cancelled",
+        r"if \(SUCCEEDED\(webview->QueryInterface\(IID_PPV_ARGS\(&webview4\)\)\)\)\s*"
+        r"webview4->add_DownloadStarting\(\s*Callback<[^>]*>\(\s*"
+        r"\[\]\([^)]*\) -> HRESULT \{\s*args->put_Cancel\(TRUE\);\s*return S_OK;",
+    ),
+    (
+        "a permission request is denied",
+        r"webview->add_PermissionRequested\(\s*Callback<[^>]*>\(\s*"
+        r"\[\]\([^)]*\) -> HRESULT \{\s*args->put_State\("
+        r"COREWEBVIEW2_PERMISSION_STATE_DENY\);\s*return S_OK;",
+    ),
+    (
+        "a certificate error cancels the load",
+        r"if \(SUCCEEDED\(webview->QueryInterface\(IID_PPV_ARGS\(&webview14\)\)\)\)\s*"
+        r"webview14->add_ServerCertificateErrorDetected\(\s*Callback<[^>]*>\(\s*"
+        r"\[\]\([^)]*\)\s*-> HRESULT \{\s*args->put_Action\("
+        r"COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL\);\s*return S_OK;",
+    ),
+    (
+        "the login browser refuses downloads, permissions and certificate errors",
+        r"static void watchBrowser\(const std::shared_ptr<Session> &s\) \{\s*"
+        r"const hts_browser_login_id id = s->id;\s*EventRegistrationToken token;\s*"
+        r"refuseExtras\(s->webview\.Get\(\)\);",
+    ),
+    (
+        "a popup refuses downloads, permissions and certificate errors",
+        r"static void watchPopup\([^)]*\) \{\s*const std::weak_ptr<Popup> weak = p;\s*"
+        r"EventRegistrationToken token;\s*refuseExtras\(p->webview\.Get\(\)\);",
+    ),
 )
 
 
@@ -92,6 +124,15 @@ def wiring_error(dll):
         r"SWP_SHOWWINDOW|BL_POPUP_CLASS[^;]*WS_VISIBLE", dll
     ):
         return "nothing else shows a popup"
+    for event in (
+        "DownloadStarting",
+        "PermissionRequested",
+        "ServerCertificateErrorDetected",
+    ):
+        if len(re.findall(r"add_%s\(" % event, dll)) != 1:
+            return "only refuseExtras() handles %s" % event
+    if re.search(r"ACTION_ALWAYS_ALLOW|PERMISSION_STATE_ALLOW", dll):
+        return "nothing allows a certificate error or a permission"
     if len(re.findall(r"add_NewWindowRequested\(", dll)) != 1:
         return "every window.open() goes through watchNewWindow()"
     handler = re.search(r"add_NewWindowRequested\((.*?)&token\);", dll, re.S)
@@ -166,6 +207,58 @@ def main():
             "a popup's own window.open() left to WebView2",
             r"\n\s*watchNewWindow\(id, p->webview\.Get\(\), p->frame\);",
             "",
+        ),
+        (
+            "a download left to WebView2",
+            r"args->put_Cancel\(TRUE\);\s*return S_OK;\s*\}\)\s*\.Get\(\),\s*&token\);"
+            r"\s*webview->add_PermissionRequested",
+            "return S_OK; }).Get(), &token);\n  webview->add_PermissionRequested",
+        ),
+        (
+            "no DownloadStarting handler",
+            r"if \(SUCCEEDED\(webview->QueryInterface\(IID_PPV_ARGS\(&webview4\)\)\)\)",
+            "if (false)",
+        ),
+        (
+            "a permission left to the user",
+            r"args->put_State\(COREWEBVIEW2_PERMISSION_STATE_DENY\);",
+            "",
+        ),
+        (
+            "no PermissionRequested handler",
+            r"webview->add_PermissionRequested\(",
+            "webview->add_Dummy(",
+        ),
+        (
+            "a certificate error left to the interstitial",
+            r"ERROR_ACTION_CANCEL",
+            "ERROR_ACTION_DEFAULT",
+        ),
+        (
+            "a certificate error always allowed",
+            r"ERROR_ACTION_CANCEL",
+            "ERROR_ACTION_ALWAYS_ALLOW",
+        ),
+        (
+            "no ServerCertificateErrorDetected handler",
+            r"if \(SUCCEEDED\(webview->QueryInterface\("
+            r"IID_PPV_ARGS\(&webview14\)\)\)\)",
+            "if (false)",
+        ),
+        (
+            "the login browser without refuseExtras()",
+            r"\n\s*refuseExtras\(s->webview\.Get\(\)\);",
+            "",
+        ),
+        (
+            "a popup without refuseExtras()",
+            r"\n\s*refuseExtras\(p->webview\.Get\(\)\);",
+            "",
+        ),
+        (
+            "a second permission handler that allows",
+            r"(\n\s*watchNewWindow\(id, p->webview\.Get\(\), p->frame\);)",
+            r"\n  p->webview->add_PermissionRequested(NULL, &token);\1",
         ),
         (
             "a second window.open() handler",
