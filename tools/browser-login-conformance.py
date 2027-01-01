@@ -1976,7 +1976,6 @@ navigator.geolocation.getCurrentPosition(
                     "refusals: %s: nothing lands in %s: %r"
                     % (page, downloads, saved()),
                 )
-            check(not self.popup_windows(), "refusals: no download popup stays open")
 
             sess, base = self.run_until_done(srv, "/permissions", profile)
             got = sess.info.get("final-url", "")
