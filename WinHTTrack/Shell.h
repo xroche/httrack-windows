@@ -367,9 +367,9 @@ CString WhttPortableIni();
    survive the run. Only meaningful in portable mode. */
 BOOL WhttPortableIniReadOnly();
 
-/* Returns the New Project folder used when no BasePath is saved. It is the translated
-   "My Web Sites" in the user profile, because OneDrive may sync Documents. An existing
-   translated "C:\My Web Sites" wins. A portable run uses "Websites" beside the exe. */
+/* Returns the New Project folder used when no BasePath is saved: "My Web Sites" in the
+   user profile, because OneDrive may sync Documents. An existing translated
+   "C:\My Web Sites" wins. A portable run uses "Websites" beside the exe. */
 CString WhttDefaultBasePath();
 
 /* Is PATH an existing directory? */

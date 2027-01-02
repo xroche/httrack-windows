@@ -92,8 +92,6 @@ jobs:
         run: python3 tools/test-system-proxy.py
       - name: The scheduled start time
         run: python3 tools/test-schedule-time.py
-      - name: The folder new projects default to
-        run: python3 tools/test-default-base-path.py
       # Same reason, and the lengths a cookie is held against are cookie_add()'s.
       - name: The login cookies.txt the engine preloads
         run: python3 tools/test-cookie-file.py --engine engine

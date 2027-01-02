@@ -9,8 +9,8 @@ Next release
 
 New projects
 - New projects now go to "My Web Sites" in your user folder, such as
-  C:\Users\<name>\My Web Sites, in the interface language. A folder you
-  chose, or an existing C:\My Web Sites, is kept.
+  C:\Users\<name>\My Web Sites. A folder you chose, or an existing
+  C:\My Web Sites, is kept.
 
 Signing in to a site
 - A site that signs you in through a popup window now opens that popup in

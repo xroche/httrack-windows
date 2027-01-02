@@ -65,7 +65,6 @@ static char THIS_FILE[] = __FILE__;
 #include "about.h"
 #include "cookie-file.h"
 #include "schedule-time.h"
-#include "default-base-path.h"
 #include <shlobj.h>
 #include "relogin.h"
 #include "infoend.h"
@@ -3194,7 +3193,7 @@ CString WhttDefaultBasePath() {
   if (FAILED(SHGetFolderPathA(NULL, CSIDL_PROFILE, NULL, SHGFP_TYPE_CURRENT, profile))
       || !WhttIsDirectory(profile))
     return old;
-  return profileBasePath(profile, old).c_str();
+  return CString(profile) + "\\My Web Sites";
 }
 
 DWORD WhttOfnFlags() {

@@ -215,9 +215,6 @@
     <ClCompile Include="schedule-time.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="default-base-path.cpp">
-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
-    </ClCompile>
     <ClCompile Include="cookie-file.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -266,7 +263,6 @@
     <ClInclude Include="catch-session.h" />
     <ClInclude Include="relogin.h" />
     <ClInclude Include="cookie-file.h" />
-    <ClInclude Include="default-base-path.h" />
     <ClInclude Include="cpp_lang.h" />
     <ClInclude Include="CrashReport.h" />
     <ClInclude Include="DarkMode.h" />

@@ -53,7 +53,6 @@ Please visit our Website: http://www.httrack.com
 #include "cookie-file.h"
 #include "catch-session.h"
 #include "relogin.h"
-#include "default-base-path.h"
 #include <shlobj.h>
 #include "version.h"
 
@@ -3459,7 +3458,7 @@ BOOL CWinHTTrackApp::InitInstance()
         char profile[MAX_PATH] = "";
         (void) SHGetFolderPathA(NULL, CSIDL_PROFILE, NULL, SHGFP_TYPE_CURRENT, profile);
         BOOL right = (base == (WhttIsDirectory(old) || !WhttIsDirectory(profile)
-                               ? old : CString(profileBasePath(profile, old).c_str())));
+                               ? old : CString(profile) + "\\My Web Sites"));
         /* An existing old folder must win: create it for the probe when it is missing. */
         if (!portable && right && !WhttIsDirectory(old) && CreateDirectory(old, NULL)) {
           right = (WhttDefaultBasePath() == old);
