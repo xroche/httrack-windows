@@ -19,7 +19,7 @@ int main(void) {
     { "d:/Mine websider", "P\\Mine websider" },
     { "C:\\Temp\\Projekty", "P\\Temp\\Projekty" },
     { "C:\\\x83\x5c", "P\\\x83\x5c" },             /* CP932 katakana, trail byte 0x5C */
-    { "C:\\\xd0\x9c\xd0\xbe\xd0\xb8", "P\\\xd0\x9c\xd0\xbe\xd0\xb8" },
+    { "C:Foo", "P\\Foo" },                         /* drive-relative */
     { "My Web Sites", "P\\My Web Sites" },
     { "Mes Sites Web", "P\\My Web Sites" },
     { "\\\\server\\share", "P\\My Web Sites" },

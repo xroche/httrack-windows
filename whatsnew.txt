@@ -8,10 +8,9 @@ Next release
 ------------
 
 New projects
-- New projects now go to a "My Web Sites" folder in your user folder, for
-  example C:\Users\<name>\My Web Sites, instead of C:\My Web Sites. The name
-  follows the interface language. If you already chose a folder, or
-  C:\My Web Sites already exists, WinHTTrack keeps using it.
+- New projects now go to "My Web Sites" in your user folder, such as
+  C:\Users\<name>\My Web Sites, in the interface language. A folder you
+  chose, or an existing C:\My Web Sites, is kept.
 
 Signing in to a site
 - A site that signs you in through a popup window now opens that popup in

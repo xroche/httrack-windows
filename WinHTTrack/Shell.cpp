@@ -3175,7 +3175,7 @@ BOOL WhttPortableIniReadOnly() {
   return FALSE;
 }
 
-static bool WhttIsDirectory(const char *path) {
+bool WhttIsDirectory(const char *path) {
   const DWORD attr = GetFileAttributes(path);
   return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
 }
@@ -3190,7 +3190,7 @@ CString WhttDefaultBasePath() {
   if (WhttIsDirectory(old))
     return old;   /* an earlier install's mirrors are there */
   char profile[MAX_PATH];
-  /* A profile path outside the ANSI code page comes back with '?' and is no directory. */
+  /* Characters outside the ANSI code page come back as '?'. */
   if (FAILED(SHGetFolderPathA(NULL, CSIDL_PROFILE, NULL, SHGFP_TYPE_CURRENT, profile))
       || !WhttIsDirectory(profile))
     return old;

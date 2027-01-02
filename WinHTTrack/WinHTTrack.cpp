@@ -53,6 +53,7 @@ Please visit our Website: http://www.httrack.com
 #include "cookie-file.h"
 #include "catch-session.h"
 #include "relogin.h"
+#include "default-base-path.h"
 #include <shlobj.h>
 #include "version.h"
 
@@ -3454,14 +3455,16 @@ BOOL CWinHTTrackApp::InitInstance()
       {
         const CString base = WhttDefaultBasePath();
         const BOOL beside = (base.Right(9) == "\\Websites");
+        const CString old = LANG(LANG_S20);
         char profile[MAX_PATH] = "";
         (void) SHGetFolderPathA(NULL, CSIDL_PROFILE, NULL, SHGFP_TYPE_CURRENT, profile);
-        const CString home = CString(profile) + "\\";
-        const DWORD attr = GetFileAttributes(LANG(LANG_S20));
-        const BOOL kept = (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY));
-        const BOOL right = kept ? (base == LANG(LANG_S20))
-                                : (profile[0] != '\0' && base.Left(home.GetLength()) == home
-                                   && base.GetLength() > home.GetLength());
+        BOOL right = (base == (WhttIsDirectory(old) || !WhttIsDirectory(profile)
+                               ? old : CString(profileBasePath(profile, old).c_str())));
+        /* An existing old folder must win: create it for the probe when it is missing. */
+        if (!portable && right && !WhttIsDirectory(old) && CreateDirectory(old, NULL)) {
+          right = (WhttDefaultBasePath() == old);
+          RemoveDirectory(old);
+        }
         if (portable ? !beside : !right) {
           fprintf(stderr, "FATAL: new projects would default to '%s'\n", (LPCSTR) base);
           fflush(stderr);

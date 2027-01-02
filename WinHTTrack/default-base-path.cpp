@@ -37,7 +37,7 @@ Please visit our Website: http://www.httrack.com
 std::string profileBasePath(const char *profile, const char *localized) {
   const char *name = NULL;
 
-  /* Each byte read starts a character, so a DBCS trail byte is never taken for a '\\'. */
+  /* Only leading bytes are read, so a DBCS trail byte 0x5C is never taken for a separator. */
   if (localized != NULL
       && ((localized[0] >= 'A' && localized[0] <= 'Z') || (localized[0] >= 'a' && localized[0] <= 'z'))
       && localized[1] == ':') {

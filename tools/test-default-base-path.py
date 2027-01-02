@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Build and run tools/default-base-path-test.cpp, and check that WhttDefaultBasePath()
-calls the function it tests."""
+"""Build and run tools/default-base-path-test.cpp, and pin the body of
+WhttDefaultBasePath() that calls the function it tests."""
 
 import os
 import re
@@ -19,20 +19,25 @@ def source(name):
     return re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
 
 
+# The body of WhttDefaultBasePath() with comments dropped and whitespace squeezed.
+BODY = (
+    "if (WhttPortable()) { const CString dir = WhttAppDir(); if (dir.GetLength() != 0) "
+    'return dir + "Websites"; } const CString old = LANG(LANG_S20); '
+    "if (WhttIsDirectory(old)) return old; char profile[MAX_PATH]; "
+    "if (FAILED(SHGetFolderPathA(NULL, CSIDL_PROFILE, NULL, SHGFP_TYPE_CURRENT, profile)) "
+    "|| !WhttIsDirectory(profile)) return old; "
+    "return profileBasePath(profile, old).c_str();"
+)
+
+
 def main():
     body = re.search(
         r"^CString WhttDefaultBasePath\(\) \{\n(.*?)^\}",
         source("Shell.cpp"),
         re.M | re.S,
     )
-    if body is None or not re.search(
-        r"CSIDL_PROFILE.*return profileBasePath\(profile, old\)\.c_str\(\);",
-        body.group(1),
-        re.S,
-    ):
-        sys.exit(
-            "WhttDefaultBasePath() no longer builds the path with profileBasePath()"
-        )
+    if body is None or " ".join(body.group(1).split()) != BODY:
+        sys.exit("WhttDefaultBasePath() changed: update BODY here and the test cases")
 
     cxx = os.environ.get("CXX") or ("clang++" if shutil.which("clang++") else "g++")
     with tempfile.TemporaryDirectory() as tmp:

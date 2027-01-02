@@ -367,11 +367,13 @@ CString WhttPortableIni();
    survive the run. Only meaningful in portable mode. */
 BOOL WhttPortableIniReadOnly();
 
-/* Where the New Project page points when no BasePath was ever saved: the translated
-   "My Web Sites" in the user's profile, not in Documents, which OneDrive may sync. An
-   existing translated "C:\My Web Sites" wins, and is the fallback. A portable run keeps
-   mirrors beside the exe, under a fixed name that no catalog translates. */
+/* Returns the New Project folder used when no BasePath is saved. It is the translated
+   "My Web Sites" in the user profile, because OneDrive may sync Documents. An existing
+   translated "C:\My Web Sites" wins. A portable run uses "Websites" beside the exe. */
 CString WhttDefaultBasePath();
+
+/* Is PATH an existing directory? */
+bool WhttIsDirectory(const char *path);
 
 /* OFN_DONTADDTORECENT in portable mode. Without it a file dialog leaves a shortcut in
    %AppData%\Microsoft\Windows\Recent. */
