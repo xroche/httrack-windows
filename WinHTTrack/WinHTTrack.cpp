@@ -53,6 +53,7 @@ Please visit our Website: http://www.httrack.com
 #include "cookie-file.h"
 #include "catch-session.h"
 #include "relogin.h"
+#include <shlobj.h>
 #include "version.h"
 
 #include <shlwapi.h>   /* AssocQueryStringA, for what the shell resolves .whtt to */
@@ -3453,7 +3454,17 @@ BOOL CWinHTTrackApp::InitInstance()
       {
         const CString base = WhttDefaultBasePath();
         const BOOL beside = (base.Right(9) == "\\Websites");
-        if (portable ? !beside : (base != LANG(LANG_S20))) {
+        const CString old = LANG(LANG_S20);
+        char profile[MAX_PATH] = "";
+        (void) SHGetFolderPathA(NULL, CSIDL_PROFILE, NULL, SHGFP_TYPE_CURRENT, profile);
+        BOOL right = (base == (WhttIsDirectory(old) || !WhttIsDirectory(profile)
+                               ? old : CString(profile) + "\\My Web Sites"));
+        /* An existing old folder must win: create it for the probe when it is missing. */
+        if (!portable && right && !WhttIsDirectory(old) && CreateDirectory(old, NULL)) {
+          right = (WhttDefaultBasePath() == old);
+          RemoveDirectory(old);
+        }
+        if (portable ? !beside : !right) {
           fprintf(stderr, "FATAL: new projects would default to '%s'\n", (LPCSTR) base);
           fflush(stderr);
           ExitProcess(3);
