@@ -21,7 +21,7 @@ def dotted(version):
     """The four version fields WINHTTRACK_VERSION implies, or None for an unknown shape.
 
     A beta sorts below the release it precedes, so 3.50-beta-5 borrows a minor and
-    becomes 3.49.99.5. An alpha, spelled like HTTraQt's, sorts below the betas:
+    becomes 3.49.99.5. An alpha sorts below the betas:
     3.53.0-alpha3 is 3.52.98.3. A patch release takes the third field: 3.50-2 is 3.50.2.0.
     """
     # \A and \Z, not ^ and $: a trailing newline would otherwise pass.

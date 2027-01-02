@@ -40,9 +40,14 @@ DERIVED = [
     ("0.0-beta-1", None, "nothing sorts below 0.0"),
     ("3.53.0-alpha3", (3, 52, 98, 3), "an alpha sorts below the betas"),
     ("4.0.0-alpha1", (3, 99, 98, 1), "an alpha of an x.0 borrows a major"),
+    ("3.53.0-alpha12", (3, 52, 98, 12), "a two-digit alpha"),
     ("3.53.0-alpha", None, "alpha with no number"),
-    ("3.53-alpha3", None, "alpha without the .0 HTTraQt spells"),
+    ("3.53-alpha3", None, "alpha without HTTraQt's .0"),
     ("3.53.1-alpha3", None, "an alpha of a patch release"),
+    ("3.53.5-alpha3", None, "an alpha of another patch release"),
+    ("3.53.0-beta-3", None, "a beta takes no .0"),
+    ("0.0.0-alpha1", None, "no alpha sorts below 0.0"),
+    ("3.53.0-alpha70000", None, "an alpha number past the 16-bit field"),
     ("3.50-beta", None, "beta with no number"),
     ("3.50-beta-x", None, "beta number is not a number"),
     ("v3.50-2", None, "v-prefix"),
@@ -148,9 +153,9 @@ expect("VERSION shape the rule does not cover",
 
 # Counted, not written down: a row deleted by hand would otherwise still be claimed. Exact,
 # not a floor, because a floor passes the deletion it exists to catch (#126, #127).
-# 17 derived + 2 per mutant + 10 standalone.
-if ran != 46:
-    sys.exit(f"{ran} cases ran, expected 46: rows have gone missing or been added")
+# 27 derived + 2 per mutant + 10 standalone.
+if ran != 51:
+    sys.exit(f"{ran} cases ran, expected 51: rows have gone missing or been added")
 if fail:
     sys.exit(f"{fail} version-header case(s) failed")
 print(f"::notice::version-header guard: {ran} cases pass")
