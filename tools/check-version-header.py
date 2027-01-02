@@ -21,20 +21,22 @@ def dotted(version):
     """The four version fields WINHTTRACK_VERSION implies, or None for an unknown shape.
 
     A beta sorts below the release it precedes, so 3.50-beta-5 borrows a minor and
-    becomes 3.49.99.5. A patch release takes the third field: 3.50-2 is 3.50.2.0.
+    becomes 3.49.99.5. An alpha, spelled like HTTraQt's, sorts below the betas:
+    3.53.0-alpha3 is 3.52.98.3. A patch release takes the third field: 3.50-2 is 3.50.2.0.
     """
     # \A and \Z, not ^ and $: a trailing newline would otherwise pass.
-    m = re.match(r"\A(\d+)\.(\d+)(?:-beta-(\d+)|-(\d+))?\Z", version)
+    m = re.match(r"\A(\d+)\.(\d+)(?:-beta-(\d+)|-(\d+)|\.0-alpha(\d+))?\Z", version)
     if not m:
         return None
     major, minor = int(m.group(1)), int(m.group(2))
-    beta, patch = m.group(3), m.group(4)
-    if beta is None:
+    beta, patch, alpha = m.group(3), m.group(4), m.group(5)
+    pre, below = (beta, 99) if alpha is None else (alpha, 98)
+    if pre is None:
         fields = (major, minor, int(patch or 0), 0)
     elif minor > 0:
-        fields = (major, minor - 1, 99, int(beta))
+        fields = (major, minor - 1, below, int(pre))
     elif major > 0:
-        fields = (major - 1, 99, 99, int(beta))
+        fields = (major - 1, 99, below, int(pre))
     else:
         return None  # nothing sorts below 0.0
     return fields if all(f <= FIELD_MAX for f in fields) else None
