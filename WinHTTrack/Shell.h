@@ -367,8 +367,10 @@ CString WhttPortableIni();
    survive the run. Only meaningful in portable mode. */
 BOOL WhttPortableIniReadOnly();
 
-/* Where the New Project page points when no BasePath was ever saved. A portable run
-   keeps mirrors beside the exe, under a fixed name that no catalog translates. */
+/* Where the New Project page points when no BasePath was ever saved: the translated
+   "My Web Sites" in the user's profile, not in Documents, which OneDrive may sync. An
+   existing translated "C:\My Web Sites" wins, and is the fallback. A portable run keeps
+   mirrors beside the exe, under a fixed name that no catalog translates. */
 CString WhttDefaultBasePath();
 
 /* OFN_DONTADDTORECENT in portable mode. Without it a file dialog leaves a shortcut in

@@ -65,6 +65,8 @@ static char THIS_FILE[] = __FILE__;
 #include "about.h"
 #include "cookie-file.h"
 #include "schedule-time.h"
+#include "default-base-path.h"
+#include <shlobj.h>
 #include "relogin.h"
 #include "infoend.h"
 
@@ -3173,13 +3175,26 @@ BOOL WhttPortableIniReadOnly() {
   return FALSE;
 }
 
+static bool WhttIsDirectory(const char *path) {
+  const DWORD attr = GetFileAttributes(path);
+  return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
+}
+
 CString WhttDefaultBasePath() {
   if (WhttPortable()) {
     const CString dir = WhttAppDir();
     if (dir.GetLength() != 0)
       return dir + "Websites";
   }
-  return LANG(LANG_S20);
+  const CString old = LANG(LANG_S20);
+  if (WhttIsDirectory(old))
+    return old;   /* an earlier install's mirrors are there */
+  char profile[MAX_PATH];
+  /* A profile path outside the ANSI code page comes back with '?' and is no directory. */
+  if (FAILED(SHGetFolderPathA(NULL, CSIDL_PROFILE, NULL, SHGFP_TYPE_CURRENT, profile))
+      || !WhttIsDirectory(profile))
+    return old;
+  return profileBasePath(profile, old).c_str();
 }
 
 DWORD WhttOfnFlags() {

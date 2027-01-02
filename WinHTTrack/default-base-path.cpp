@@ -1,0 +1,51 @@
+/* ------------------------------------------------------------ */
+/*
+HTTrack Website Copier, Offline Browser for Windows and Unix
+Copyright (C) 2027 Xavier Roche and other contributors
+
+SPDX-License-Identifier: GPL-3.0-or-later
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program. If not, see <http://www.gnu.org/licenses/>.
+
+Ethical use: we kindly ask that you NOT use this software to harvest email
+addresses or to collect any other private information about people. Doing so
+would dishonor our work and waste the many hours we have spent on it.
+
+Please visit our Website: http://www.httrack.com
+*/
+
+/* ------------------------------------------------------------ */
+/* File: WinHTTrack subroutines:                                */
+/*       the default folder new projects go to                  */
+/* Author: Xavier Roche                                         */
+/* ------------------------------------------------------------ */
+
+#include "default-base-path.h"
+
+// see default-base-path.h
+std::string profileBasePath(const char *profile, const char *localized) {
+  const char *name = NULL;
+
+  /* Each byte read starts a character, so a DBCS trail byte is never taken for a '\\'. */
+  if (localized != NULL
+      && ((localized[0] >= 'A' && localized[0] <= 'Z') || (localized[0] >= 'a' && localized[0] <= 'z'))
+      && localized[1] == ':') {
+    name = localized + 2;
+    while (*name == '\\' || *name == '/')
+      name++;
+  }
+  if (name == NULL || *name == '\0')
+    name = "My Web Sites";
+  return std::string(profile) + "\\" + name;
+}
